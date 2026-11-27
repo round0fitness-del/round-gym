@@ -342,6 +342,9 @@ button.sg-c{cursor:pointer}button.sg-c:hover{border-color:var(--accent)}
 .ev-info{display:flex;gap:8px;align-items:center;background:var(--good-soft);color:var(--good);border-radius:12px;padding:10px 12px;font-weight:600;margin:6px 0 10px}
 html,body{overflow-x:hidden;max-width:100%}@supports (overflow:clip){html,body{overflow-x:clip}}
 .bk-q{display:grid;gap:4px;background:var(--surface-2);border-radius:12px;padding:12px 14px}.bk-q b{font:600 17px var(--f-display)}.bk-q span{color:var(--muted);font-size:13px}
+html.en .st-go{left:auto;right:12px}html.en svg:has(path[d="M14.5 6l-6 6 6 6"]),html.en svg:has(path[d="M17 17L7 7M7 15V7h8"]){transform:scaleX(-1)}
+.lang-top{display:flex;justify-content:flex-end;margin:-6px 0 6px}.lang-b{font:700 13px/1 var(--f-display);min-width:40px}
+html.en body{font-family:"Readex Pro","IBM Plex Sans Arabic",system-ui,sans-serif}html.en .ltr{direction:ltr}
 .inc-in{width:110px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;font:inherit;font-variant-numeric:tabular-nums;background:var(--surface);color:var(--ink);direction:ltr;text-align:right}
 .inq{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:13.5px;font-weight:500}
 .inq input{width:18px;height:18px;min-height:0;accent-color:var(--accent)}
@@ -820,11 +823,11 @@ const parse=s=>{const a=s.split('-').map(Number);return new Date(a[0],a[1]-1,a[2
 const TODAY=()=>ymd(new Date());
 const addDays=(s,n)=>{const d=parse(s);d.setDate(d.getDate()+n);return ymd(d)};
 const diff=(a,b)=>Math.round((parse(a)-parse(b))/864e5);
-const LOC='ar-SA-u-ca-gregory-nu-latn';
+let LOC='ar-SA-u-ca-gregory-nu-latn';
 const fdate=(s,o)=>parse(s).toLocaleDateString(LOC,o||{day:'numeric',month:'short',year:'numeric'});
 const num=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2});
-const money=n=>{n=Number(n||0);return (Number.isInteger(n)?n.toLocaleString('en-US'):n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}))+' ر.س'};
-const ft=s=>{const p=s.split(':').map(Number);const ap=p[0]<12?'ص':'م';return ((p[0]%12)||12)+':'+pad(p[1])+' '+ap};
+let money=n=>{n=Number(n||0);return (Number.isInteger(n)?n.toLocaleString('en-US'):n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}))+' ر.س'};
+let ft=s=>{const p=s.split(':').map(Number);const ap=p[0]<12?'ص':'م';return ((p[0]%12)||12)+':'+pad(p[1])+' '+ap};
 const fh=h=>h===0?'12ص':h<12?h+'ص':h===12?'12م':(h-12)+'م';
 const DOW=['الأحد','الإثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
 const METH={cash:'نقدي',tamara:'تمارا',transfer:'تحويل',card:'إلكتروني (شبكة)'};
@@ -4889,7 +4892,7 @@ Object.assign(ACT,{
 Object.assign(ICON,{arr:'<path d="M17 17L7 7M7 15V7h8"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',flame:'<path d="M12 22c4 0 7-3 7-7 0-3-2-5.5-3.5-7-.5 2-1.5 3-3 3.5C13 8 12 5 9 2c.5 3-3 6-3 11 0 5 2.5 9 6 9z"/>'});
 const isPhone=()=>window.innerWidth<=760;
 let lastPhone=isPhone();window.addEventListener('resize',()=>{const p=isPhone();if(p!==lastPhone){lastPhone=p;if(SESS&&$('.shell'))render()}});
-const minsTo=t=>ft(t).replace(' ص','').replace(' م','');
+let minsTo=t=>ft(t).replace(' ص','').replace(' م','');
 const apM=t=>{const h=+String(t).split(':')[0];return h<12?'صباحاً':'مساءً'};
 function gaugeSvg(v,max){
  const r=78,c=Math.PI*r,f=Math.max(0,Math.min(1,v/Math.max(1,max)));
@@ -6093,6 +6096,156 @@ ACT.hmBook=(d,el)=>{const c=S.classes.find(x=>x.id===d.id);if(!c)return _hmBook2
 /* member home without the monthly commitment gauge */
 const _pageHomeApp28=pageHomeApp;
 pageHomeApp=function(){const h=_pageHomeApp28(),i=h.indexOf('<section class="gauge">');if(i<0)return h;const j=h.indexOf('</section>',i);return j<0?h:h.slice(0,i)+h.slice(j+10)};
+/* ---------- v29: English version of the member app (and the login screen) ---------- */
+/* Arabic stays the source; when a member picks English the visible text, labels and dates are translated in place. */
+let LANG=(()=>{try{return localStorage.getItem('rf.lang')==='en'?'en':'ar'}catch(e){return 'ar'}})();
+function langOn(){return LANG==='en'&&(!SESS||SESS.role==='trainee')}
+const DOW_AR=DOW.slice(),DOW_S_AR=DOW_S.slice();
+const DOW_EN=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],DOW_S_EN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const EN={
+/* login & shell */
+'نظام إدارة النادي':'Club management system','نظام جولة اللياقة':'Round Fitness','جولة اللياقة':'Round Fitness','رقم الجوال أو اسم المستخدم':'Mobile number or username','كلمة المرور':'Password','تسجيل الدخول':'Sign in','جارٍ الدخول…':'Signing in…',
+'المتدرب والمدرب يدخلان برقم الجوال وكلمة المرور التي يرسلها النادي. الموظفون يدخلون باسم المستخدم.':'Members sign in with their mobile number and the password sent by the club.',
+'استخدمه كتطبيق على الآيفون':'Use it as an app on iPhone','اضغط زر المشاركة في Safari ثم «إضافة إلى الشاشة الرئيسية».':'Tap Share in Safari, then “Add to Home Screen”.',
+'ثبّتي التطبيق على الآيفون':'Install the app on your iPhone','ثبّت تطبيق جولة اللياقة':'Install the Round Fitness app','يفتح بشاشة كاملة من أيقونة على جوالك، مع إشعارات المواعيد.':'Opens full screen from an icon on your phone, with booking reminders.',
+'اضغطي زر المشاركة':'Tap the Share button','أسفل Safari، ثم «إضافة إلى الشاشة الرئيسية».':'in Safari, then “Add to Home Screen”.','تثبيت':'Install','لاحقاً':'Later',
+'فعّل الإشعارات':'Turn on notifications','تذكير قبل مواعيدك بساعة، وتنبيه عند الرد على طلباتك.':'A reminder an hour before your bookings, and an alert when we reply to you.','تفعيل':'Turn on',
+'اسم المستخدم أو رقم الجوال أو كلمة المرور غير صحيحة':'Wrong mobile number, username or password','محاولات كثيرة. انتظر 15 دقيقة ثم حاول مجدداً':'Too many attempts. Wait 15 minutes and try again',
+'تعذّر الاتصال بالنظام':'Could not reach the system','إعادة المحاولة':'Try again','متصل · كل التغييرات محفوظة':'Online · all changes saved','غير متصل':'Offline',
+'القائمة الرئيسية':'Main menu','فتح القائمة':'Open menu','التنقل السريع':'Quick navigation','المزيد':'More','الإعدادات':'Settings','التنبيهات':'Notifications','تنبيهات':'Notifications','تبديل المظهر':'Switch theme','خروج':'Sign out','إغلاق':'Close',
+'الأعضاء':'My account','الرئيسية':'Home','جدول الحصص':'Class timetable','المدونة':'Blog','بطاقة الخصومات':'Discount card','بطاقة المتدرب':'Membership card','بطاقتي':'My card','نشاطي':'My activity','عرض':'View',
+/* home */
+'لنتابع نشاطك!':"Let's keep you moving!",'الاشتراك':'Membership','الزيارات':'Visits','نشاطك':'Your activity','اليوم':'Today','غداً':'Tomorrow','البداية':'Start','النهاية':'End','مساءً':'PM','صباحاً':'AM',
+'الكبار · الأطفال · الفنون القتالية':'Adults · Kids · Martial arts','فعالياتنا':'Our events','الكل':'All','قادمة':'Upcoming','أُقيمت':'Held','محجوز':'Booked','محجوز ✓':'Booked ✓','في الانتظار':'Waitlist','في قائمة الانتظار':'On the waitlist','تمت':'Done','مكتملة · انتظار':'Full · waitlist','انتظار':'Waitlist',
+'لا توجد مواعيد أو حصص متاحة في هذا اليوم.':'No classes or bookings on this day.','الحجز متاح للاشتراكات السارية.':'Booking is open to active memberships.',
+'لا توجد مواعيد أو حصص متاحة في هذا اليوم. الحجز متاح للاشتراكات السارية.':'No classes or bookings on this day. Booking is open to active memberships.',
+'فواتيري':'My invoices','مسددة':'Paid','مسددة جزئياً':'Partly paid','غير مسددة':'Unpaid','ملغاة':'Cancelled','خطة تدريبي':'My training plan','باقة الجلسات':'Session pack','التدريب الشخصي':'Personal training','تدريب شخصي':'Personal training',
+'شكوى أو اقتراح':'Complaint or suggestion','رأيك يهمنا. يصل للمدير مباشرة مع اسمك ورقم جوالك.':'Your opinion matters. It goes straight to the manager with your name and number.','تقديم شكوى':'Make a complaint','إرسال اقتراح':'Send a suggestion',
+'انتهى اشتراكك':'Your membership has ended','تواصلي معنا للتجديد.':'Contact us to renew.','جدّدي الآن لتستمري دون انقطاع.':'Renew now to keep going without a break.','يمكنك السداد عند زيارتك القادمة.':'You can pay on your next visit.','لا توجد تنبيهات.':'No notifications.',
+'آخر 30 يوماً':'Last 30 days','حان وقت العودة للتمرين':'Time to get back to training','حافظي على هذا الإيقاع 💪':'Keep up this pace 💪','هدفك 3 زيارات أسبوعياً':'Your goal: 3 visits a week','ممتاز':'Excellent','جيد':'Good','منخفض':'Low','متوسط':'Medium',
+/* statuses */
+'نشط':'Active','ينتهي قريباً':'Ending soon','منتهي':'Expired','مجمّد':'Frozen','بدون اشتراك':'No membership','لم يبدأ':'Not started','ملغي':'Cancelled','غير مشترك':'Not subscribed','لا يوجد اشتراك':'No membership','الاشتراك غير ساري':'Membership not active',
+/* timetable */
+'الجدول الأسبوعي لهذا الشهر. اضغطي على الحصة لحجزها.':"This month's weekly timetable. Tap a class to book it.",'حصص الكبار':'Adults','حصص الأطفال':'Kids','الفنون القتالية':'Martial arts','الوقت':'Time',
+'خفيف الشدة':'Low intensity','متوسط الشدة':'Medium intensity','عالي الشدة':'High intensity','كلاس ترفيهي':'Fun class','كلاس يتطلب الحجز المسبق':'Booking required','يتطلب الحجز المسبق':'Booking required',
+'حجز الكلاس':'Book class','الكلاس مكتمل':'Class is full','هل ترغبين بحجز هذا الكلاس؟':'Would you like to book this class?','تأكيد الحجز':'Confirm booking','انضمام للانتظار':'Join the waitlist',
+'اكتملت المقاعد. هل ترغبين بالانضمام لقائمة الانتظار؟ تنتقلين تلقائياً عند توفر مقعد.':"The class is full. Join the waitlist? You'll move in automatically when a seat opens.",
+'إلغاء':'Cancel','إلغاء الحجز':'Cancel booking','الخروج من الانتظار':'Leave the waitlist','أُلغي الحجز':'Booking cancelled','أُلغي الحجز وأُعيدت الجلسة لرصيدك':'Booking cancelled and the session returned to your balance',
+'اكتملت المقاعد':'The class is full','محجوز مسبقاً':'Already booked','نفد رصيد باقة الجلسات':'Your session pack is used up','أُضفتِ لقائمة الانتظار، وتُنقلين تلقائياً عند توفر مقعد':"You're on the waitlist; you'll move in when a seat opens",
+'تُخصم جلسة من باقتك عند الحضور.':'One session is taken from your pack when you attend.','جلسة تدريب شخصي':'Personal training session','إلغاء الجلسة':'Cancel session','أُلغيت الجلسة':'Session cancelled','سيُلغى الموعد دون خصم من رصيدك.':'The session will be cancelled without using your balance.',
+/* card */
+'رمز دخولك واشتراكك وحجوزاتك':'Your entry code, membership and bookings','رمز دخولك واشتراكك وجدولك الشهري':'Your entry code, membership and schedule','بطاقة عضوية':'Membership card','المشترك':'Member','من':'From','إلى':'To',
+'اشتراكي':'My membership','نوع الاشتراك':'Membership type','رصيد التجميد':'Freeze balance','حجوزاتي القادمة':'My upcoming bookings','لا توجد حجوزات قادمة. احجزي حصتك من جدول الحصص.':'No upcoming bookings. Book a class from the timetable.',
+'طلب تجميد':'Request a freeze','طلب تجميد اشتراك':'Freeze request','إرسال الطلب':'Send request','عدد أيام التجميد':'Freeze days','يبدأ في':'Starts on','السبب':'Reason','سفر، إصابة، ظرف طارئ':'Travel, injury, emergency','أُرسل الطلب إلى المدير للموافقة':'Request sent to the manager for approval',
+'تغيير كلمة المرور':'Change password','كلمة المرور الحالية':'Current password','كلمة المرور الجديدة':'New password','تأكيد كلمة المرور الجديدة':'Confirm new password','حفظ':'Save','تم تغيير كلمة المرور':'Password changed','كلمتا المرور غير متطابقتين':"The passwords don't match",
+'كلمة المرور الحالية غير صحيحة':'The current password is wrong','كلمة المرور الجديدة 6 أحرف على الأقل':'The new password needs at least 6 characters','كلمة المرور 6 أحرف على الأقل':'The password needs at least 6 characters','كلمة المرور 4 أحرف على الأقل':'The password needs at least 4 characters',
+'اعرض البطاقة عند البوابة':'Show the card at the entrance','بطاقة الدخول':'Entry card',
+/* discounts */
+'بطاقة خصومات المشتركين':'Member discount card','رقم الاشتراك':'Membership no.','سارية حتى':'Valid until','ساري حتى':'Valid until','خصم':'Discount','عرض خاص':'Special offer','بطاقة الخصم':'Discount card',
+'الخصومات متاحة للمشتركين باشتراك ساري. جدّد اشتراكك من الاستقبال لتفعيلها.':'Discounts are for members with an active membership. Renew at reception to use them.',
+'لا توجد عروض حالياً':'No offers right now','تابعنا، ستُضاف خصومات جديدة قريباً.':'Stay tuned, new discounts are coming soon.','اتصال':'Call','الموقع':'Location',
+/* blog & events */
+'نصائح وأخبار من فريق جولة اللياقة':'Tips and news from the Round Fitness team','كل المقالات':'All articles','مشاركة المقال':'Share article','مقالات أخرى':'More articles','فعاليات':'Events','نصائح':'Tips','أخبار النادي':'Club news','تغذية':'Nutrition','لياقة':'Fitness','فنون قتالية':'Martial arts','أطفال':'Kids','تدريب':'Training',
+'لا توجد مقالات بعد':'No articles yet','تظهر هنا مقالات النادي ونصائح المدربين.':'Club articles and coach tips appear here.','دقيقة قراءة':'1 min read','دقيقتان قراءة':'2 min read','تم نسخ الرابط':'Link copied',
+/* feedback */
+'الموضوع':'Topic','تفاصيل الشكوى':'Complaint details','ماذا حدث؟ ومتى؟':'What happened, and when?','إرسال':'Send','يصل للمدير مباشرة باسمك ورقم جوالك':'Goes straight to the manager with your name and number','ما الذي تقترحينه لتحسين تجربتك؟':'What would make your experience better?','اكتبي التفاصيل':'Write the details',
+'الخدمة والاستقبال':'Service & reception','الأجهزة والمرافق':'Equipment & facilities','النظافة':'Cleanliness','الحصص والمواعيد':'Classes & times','المدربات':'Coaches','الاشتراكات والفواتير':'Memberships & invoices','التطبيق':'The app','أخرى':'Other',
+'وصلت شكواك للإدارة، وسنتابعها معك':"Your complaint reached management; we'll follow up with you",'شكراً لاقتراحك، وصل للإدارة':'Thanks for your suggestion, it reached management','رد الإدارة':'Reply from management','شكواك':'your complaint','اقتراحك':'your suggestion','قيد المعالجة':'In progress','مغلقة':'Closed',
+/* class names */
+'يوجا':'Yoga','زومبا':'Zumba','تايكوندو':'Taekwondo','كراتيه':'Karate','كاراتيه':'Karate','جمباز':'Gymnastics','لياقه':'Fitness','كيك بوكسينغ':'Kickboxing','كيك بوكسينق':'Kickboxing','باند':'Band','ستيب':'Step','تباتا':'Tabata','سويس بول':'Swiss Ball',
+'اريل':'Aerial Yoga','اريل يوجا':'Aerial Yoga','رقص شرقي':'Belly Dance','مكس كارديو':'Mix Cardio','مكس دانس':'Mix Dance','كروس فيت':'CrossFit','تمدد':'Stretching','تعزيز توازن':'Balance','بيلاتس':'Pilates','ايزومترك':'Isometric','بوينت فايت':'Point Fight','بوينت فابت':'Point Fight',
+'اشتراك تجريبي':'Trial membership','تفاصيل':'Details','صالة النادي':'Club hall','متدرب':'Member','مشترك':'Member','حساب تجريبي':'Test account'
+};
+const EN_RX=[
+ [/^أهلاً (.+)،$/,m=>'Hi '+m[1]+','],
+ [/^\/ ?(\d+) يوم(اً)?$/,m=>'/ '+m[1]+' days'],
+ [/^آخر (\d+) يوماً$/,m=>'Last '+m[1]+' days'],
+ [/^(\d+) د$/,m=>m[1]+' min'],
+ [/^(\d+) دقيقة$/,m=>m[1]+' min'],
+ [/^(\d+) دقائق قراءة$/,m=>m[1]+' min read'],
+ [/^(\d+) دقيقة قراءة$/,m=>m[1]+' min read'],
+ [/^(\d+) يوم(اً)?$/,m=>m[1]+' days'],
+ [/^(\d+) يوم متبقٍ$/,m=>m[1]+' days left'],
+ [/^متبقٍ (.+)$/,m=>'Remaining '+trS(m[1])],
+ [/^(\d+) من (\d+) يوم(اً)?$/,m=>m[1]+' of '+m[2]+' days'],
+ [/^مضى (\d+) من (\d+) يوم(اً)? من اشتراكك$/,m=>m[1]+' of '+m[2]+' days of your membership used'],
+ [/^مضى (\d+) من (\d+) يوم(اً)?$/,m=>m[1]+' of '+m[2]+' days used'],
+ [/^متاح (\d+) مقعد$/,m=>m[1]+' seats left'],
+ [/^متاح (\d+) جلسة$/,m=>m[1]+' sessions left'],
+ [/^(\d+) محجوزة$/,m=>m[1]+' booked'],
+ [/^ينتهي (.+)$/,m=>'Ends '+m[1]],
+ [/^(?:ساري|سارية) حتى (.+)$/,m=>'Valid until '+m[1]],
+ [/^حتى (.+)$/,m=>'Until '+m[1]],
+ [/^من (.+)$/,m=>'From '+m[1]],
+ [/^إلى (.+)$/,m=>'To '+m[1]],
+ [/^(.+) ر\.س$/,m=>'SAR '+m[1]],
+ [/^عليك مبلغ مستحق (.+)$/,m=>'Amount due: '+trS(m[1])],
+ [/^اشتراكك ينتهي اليوم$/,()=>'Your membership ends today'],
+ [/^اشتراكك ينتهي خلال (\d+) يوم$/,m=>'Your membership ends in '+m[1]+' days'],
+ [/^تم الرد على (شكواك|اقتراحك)$/,m=>'We replied to '+EN[m[1]]],
+ [/^باقة «(.+)» قاربت على النفاد$/,m=>'Your “'+m[1]+'” pack is almost used up'],
+ [/^(\d+) (عرض|عروض) حصرية لمشتركي النادي$/,m=>m[1]+' exclusive member offer'+(m[1]==='1'?'':'s')],
+ [/^خصومات حصرية لمشتركي (.+)\. أظهر البطاقة عند الدفع\.$/,()=>'Exclusive discounts for Round Fitness members. Show the card when you pay.'],
+ [/^البطاقة صالحة الآن · (.+)$/,m=>'Card valid now · '+m[1]],
+ [/^تم حجز (.+) (اليوم|غداً)$/,m=>'Booked '+trS(m[1])+' '+EN[m[2]].toLowerCase()],
+ [/^تم حجز (.+?) ((?:Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday).*)$/,m=>'Booked '+trS(m[1])+' · '+m[2]],
+ [/^لا يمكن الإلغاء قبل أقل من (\d+) ساعة من موعد الحصة$/,m=>"Bookings can't be cancelled less than "+m[1]+' hours before the class'],
+ [/^سيُلغى حجزك في (.+?) (اليوم|غداً)\.$/,m=>'Your booking for '+trS(m[1])+' '+EN[m[2]].toLowerCase()+' will be cancelled.'],
+ [/^سيُلغى حجزك في (.+?) ((?:Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday).*)\.$/,m=>'Your booking for '+trS(m[1])+' on '+m[2]+' will be cancelled.'],
+ [/^احجزي (.+)$/,m=>'Book '+trS(m[1])],
+ [/^بطاقة عضوية (.+)$/,m=>'Membership card of '+m[1]],
+ [/^(.+) · متدرب$/,m=>m[1]+' · Member'],
+ [/^المبلغ المستحق (.+)$/,m=>'Amount due '+trS(m[1])],
+ [/^شهر (\d{4})$/,m=>'Month '+m[1]],
+ [/^(\d+) شهر$/,m=>m[1]+' months'],
+ [/^(\d+) أشهر$/,m=>m[1]+' months']
+];
+function trS(s){
+ if(!s||!/[؀-ۿ]/.test(s))return s;
+ const k=s.replace(/\s+/g,' ').trim();if(EN[k]!=null)return EN[k];
+ const k2=k.replace(/[،,:.!؟?]+$/,'');if(k2!==k&&EN[k2]!=null)return EN[k2]+k.slice(k2.length).replace('،',',').replace('؟','?');
+ for(const r of EN_RX){const m=k.match(r[0]);if(m)return r[1](m)}
+ if(/^· /.test(k))return '· '+trS(k.slice(2));
+ if(/ ·$/.test(k))return trS(k.slice(0,-2))+' ·';
+ if(k.indexOf(' · ')>0)return k.split(' · ').map(trS).join(' · ');
+ if(k.indexOf('، ')>0)return k.split('، ').map(trS).join(', ');
+ return s;
+}
+function trNode(n){
+ if(n.nodeType===3){const v=n.nodeValue;if(!v||!/[؀-ۿ]/.test(v))return;const p=n.parentElement;if(p&&(p.closest('script,style,textarea,[data-noi18n]')||p.isContentEditable))return;
+  const t=trS(v.trim());if(t!==v.trim()){const lead=v.match(/^\s*/)[0],trail=v.match(/\s*$/)[0];n.nodeValue=lead+t+trail}return}
+ if(n.nodeType!==1)return;
+ if(n.getAttribute&&n.getAttribute('dir')==='rtl'&&!n.closest('[data-noi18n]')){n.setAttribute('dir','ltr');n.setAttribute('lang','en')}
+ ['placeholder','aria-label','title','alt'].forEach(a=>{const v=n.getAttribute&&n.getAttribute(a);if(v&&/[؀-ۿ]/.test(v)){const t=trS(v);if(t!==v)n.setAttribute(a,t)}});
+ if(n.tagName==='INPUT'&&(n.type==='submit'||n.type==='button')&&/[؀-ۿ]/.test(n.value))n.value=trS(n.value);
+ const w=document.createTreeWalker(n,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT);let x;while(x=w.nextNode()){if(x.nodeType===3)trNode(x);else ['placeholder','aria-label','title','alt'].forEach(a=>{const v=x.getAttribute(a);if(v&&/[؀-ۿ]/.test(v)){const t=trS(v);if(t!==v)x.setAttribute(a,t)}})}
+}
+let langMo=null,langCur='';
+function applyLang(stateOnly){
+ const en=langOn(),want=en?'en':'ar';
+ if(langCur!==want){langCur=want;
+  DOW.splice(0,7,...(en?DOW_EN:DOW_AR));DOW_S.splice(0,7,...(en?DOW_S_EN:DOW_S_AR));LOC=en?'en-GB':'ar-SA-u-ca-gregory-nu-latn';
+  document.documentElement.lang=want;document.documentElement.dir=en?'ltr':'rtl';['#app','#modal'].forEach(q=>{const e=document.querySelector(q);if(e){e.dir=en?'ltr':'rtl';e.lang=want}});document.documentElement.classList.toggle('en',en);
+  if(en&&!langMo){langMo=new MutationObserver(L=>{if(!langOn())return;L.forEach(r=>{if(r.type==='characterData')trNode(r.target);else if(r.type==='attributes')trNode(r.target);else r.addedNodes.forEach(trNode)})});langMo.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['placeholder','aria-label','title']})}
+ }
+ if(en&&!stateOnly)trNode(document.body);
+}
+function setLang(l){LANG=l;try{localStorage.setItem('rf.lang',l)}catch(e){}if(!SESS){applyLang();if(l==='ar'){location.reload();return}loginScreen();applyLang();langBtnLogin();return}applyLang();render();if(l==='ar')location.reload()}
+function langBtnHtml(cls){return '<button type="button" class="'+(cls||'cbtn')+' lang-b" data-act="langToggle" data-noi18n aria-label="'+(LANG==='en'?'العربية':'English')+'">'+(LANG==='en'?'ع':'EN')+'</button>'}
+function langBtnLogin(){const c=$('.lgc');if(c&&!c.querySelector('.lang-b'))c.insertAdjacentHTML('afterbegin','<div class="lang-top">'+langBtnHtml('btn sm')+'</div>')}
+const _render29=render;
+render=function(){applyLang(true);_render29.apply(this,arguments);applyLang()};
+const _loginScreen29=loginScreen;
+loginScreen=function(){_loginScreen29.apply(this,arguments);langBtnLogin();applyLang()};
+const _pageHomeApp29=pageHomeApp;
+pageHomeApp=function(){const h=_pageHomeApp29(),k='<div class="ah-acts">',i=h.indexOf(k);return i<0?h:h.slice(0,i+k.length)+langBtnHtml()+h.slice(i+k.length)};
+const _ft29=ft;
+ft=function(s){const r=_ft29(s);return langOn()?r.replace(/ ص$/,' AM').replace(/ م$/,' PM'):r};
+minsTo=t=>_ft29(t).replace(' ص','').replace(' م','');
+const _money29=money;
+money=function(n){const r=_money29(n);return langOn()?'SAR '+r.replace(' ر.س',''):r};
+ACT.langToggle=()=>setLang(LANG==='en'?'ar':'en');
+
 /* ---------- shell + router ---------- */
 const PAGES={
  dashboard:{t:'لوحة التحكم',icon:'dash',fn:pageDashboard2},members:{t:'الأعضاء',icon:'members',fn:pageMembers},subs:{t:'الاشتراكات',icon:'subs',fn:pageSubs},checkin:{t:'الحضور',icon:'checkin',fn:pageCheckin},

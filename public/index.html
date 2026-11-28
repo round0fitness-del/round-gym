@@ -1528,11 +1528,29 @@ function pageRequests(){
  const body=rows.map(r=>{
   const m=memberById(r.memberId),s=S.subs.find(x=>x.id===r.subId),to=addDays(r.from,r.days-1);
   const stt=r.status==='pending'?'<span class="pill warn">بانتظار المدير</span>':r.status==='approved'?'<span class="pill good">معتمد</span>':'<span class="pill bad">مرفوض</span>';
-  const act=r.status==='pending'?'<div class="cell-acts">'+btn('approveReq','اعتماد','sm pri','data-id="'+r.id+'"')+btn('rejectReq','رفض','sm bad','data-id="'+r.id+'"')+'</div>':(r.note?'<span class="note">'+esc(r.note)+'</span>':'');
-  return '<tr><td>'+(m?'<button type="button" class="link" data-act="openMember" data-id="'+m.id+'">'+esc(m.name)+'</button>':'-')+'<br><span class="mut">'+fdate(r.created,{day:'numeric',month:'short'})+'</span></td><td>'+(s?esc(s.planName):'-')+'</td><td class="num">'+r.days+' يوم</td><td class="num">'+fdate(r.from,{day:'numeric',month:'short'})+' ← '+fdate(to,{day:'numeric',month:'short'})+'</td><td class="num">'+(s?freezeUsed(s)+' / '+(s.freezeMax||0):'-')+'</td><td>'+esc(r.reason||'-')+'</td><td>'+stt+'</td><td>'+act+'</td></tr>';
+  const act=r.status==='pending'?'<div class="cell-acts">'+btn('approveReq','اعتماد','sm pri','data-id="'+r.id+'"')+btn('editReq','تعديل المدة','sm','data-id="'+r.id+'"')+btn('rejectReq','رفض','sm bad','data-id="'+r.id+'"')+'</div>':(r.note?'<span class="note">'+esc(r.note)+'</span>':'');
+  const chg=r.reqDays&&r.reqDays!==r.days?'<br><small class="mut">طلب العميل '+r.reqDays+' يوم · عدّلها '+esc(r.editBy||'')+'</small>':'';
+  return '<tr><td>'+(m?'<button type="button" class="link" data-act="openMember" data-id="'+m.id+'">'+esc(m.name)+'</button>':'-')+'<br><span class="mut">'+fdate(r.created,{day:'numeric',month:'short'})+'</span></td><td>'+(s?esc(s.planName):'-')+'</td><td class="num">'+r.days+' يوم'+chg+'</td><td class="num">'+fdate(r.from,{day:'numeric',month:'short'})+' ← '+fdate(to,{day:'numeric',month:'short'})+'</td><td class="num">'+(s?freezeUsed(s)+' / '+(s.freezeMax||0):'-')+'</td><td>'+esc(r.reason||'-')+'</td><td>'+stt+'</td><td>'+act+'</td></tr>';
  }).join('')||'<tr><td colspan="8" class="empty">لا توجد طلبات تجميد.</td></tr>';
  return head('طلبات التجميد','يُسمح بالتجميد ضمن الحد المحدد في الباقة وقت إنشاء الاشتراك، ولا يُعتمد إلا بموافقة المدير',btn('newFreeze','طلب تجميد جديد','pri'))+
  '<section class="panel"><header><h2>الطلبات</h2><span class="pill '+(isManager()?'good':'')+'">'+(isManager()?'تعتمد الطلبات بصفتك مدير':'الاعتماد يحتاج رمز المدير')+'</span></header><div class="tw"><table><thead><tr><th>العضو</th><th>الباقة</th><th>المدة</th><th>الفترة</th><th>المستخدم / المسموح</th><th>السبب</th><th>الحالة</th><th></th></tr></thead><tbody>'+body+'</tbody></table></div></section>';
+}
+// staff adjust the duration (and start) of a pending request; the member only sees the result as the standard duration
+function editReqModal(id){
+ const r=S.freezeReq.find(x=>x.id===id);if(!r||r.status!=='pending'){toast('لا يمكن تعديل طلب تم البت فيه');return}
+ const s=S.subs.find(x=>x.id===r.subId),m=memberById(r.memberId);if(!s){toast('الاشتراك غير موجود');return}
+ const left=freezeLeft(s);
+ openModal('تعديل مدة التجميد','<div class="fm"><div class="sumline full"><span>'+esc(m?m.name:'')+' · '+esc(s.planName)+'</span><b class="num">'+left+' يوم متاحة</b></div>'+
+  '<p class="note full">طلب العميل '+(r.reqDays||r.days)+' يوم. المدة اللي تحددها هنا تظهر للعميل على أنها «المدة النظامية»، ويبقى الطلب بانتظار اعتماد المدير.</p>'+
+  fld('المدة النظامية (يوم)',inp('days',r.days,'type="number" min="1" max="'+left+'" required'))+
+  fld('يبدأ في',inp('from',r.from,'type="date" required'))+'</div>',
+  d=>{const n=+d.days;
+   if(!(n>=1)||n>left){toast('الحد المتاح '+left+' يوم');return false}
+   if(d.from<s.start||d.from>s.end){toast('تاريخ البداية يجب أن يكون ضمن مدة الاشتراك');return false}
+   if(n===r.days&&d.from===r.from)return;
+   if(!r.reqDays)r.reqDays=r.days;
+   r.days=n;r.from=d.from;r.editBy=SESS.name||'';r.edited=TODAY();
+   save();render();toast('عُدّلت المدة إلى '+n+' يوم')},{ok:'حفظ المدة'});
 }
 function newFreezeModal(){
  const subs=S.subs.filter(s=>{const k=subSt(s);return s.kind!=='pt'&&(k==='active'||k==='expiring')});
@@ -1634,7 +1652,7 @@ function pagePortal(){
  '<div class="grid g2b" style="margin-top:0"><div class="mcwrap">'+memberCard(m,'pqr')+(s?'<span class="bar" style="display:block" title="مضى '+el+' من '+total+' يوم"><i style="width:'+Math.round(el/total*100)+'%"></i></span><span class="note">مضى '+el+' من '+total+' يوماً من اشتراكك</span>':'')+'</div>'+
  '<section class="panel pb" style="display:grid;gap:10px;align-content:start"><h2 style="font-size:15px">اشتراكي</h2>'+
   line('نوع الاشتراك',s?esc(s.planName):'-')+line('رصيد التجميد',s?freezeLeft(s)+' من '+(s.freezeMax||0)+' يوم':'-')+
-  (myReq?line('آخر طلب تجميد',myReq.days+' يوم · '+(myReq.status==='pending'?'بانتظار المدير':myReq.status==='approved'?'معتمد':'مرفوض')):'')+
+  (myReq?line('آخر طلب تجميد',myReq.days+' يوم'+(myReq.std||(myReq.reqDays&&myReq.reqDays!==myReq.days)?' (المدة النظامية)':'')+' · '+(myReq.status==='pending'?'بانتظار المدير':myReq.status==='approved'?'معتمد':'مرفوض')):'')+
   line('التدريب الشخصي',pt?esc(pt.goal)+' · '+(lw?lw.weight+' كغ · ':'')+(pt.sessions.total-pt.sessions.used)+' جلسة متبقية':'غير مشترك')+
   '<div class="acts">'+(s?btn('freezeReq','طلب تجميد','sm pri','data-id="'+s.id+'"'):'')+(SESS.role==='trainee'?btn('changePw','تغيير كلمة المرور','sm'):btn('openMember','ملفي','sm','data-id="'+m.id+'"'))+'</div></section></div>'+
  '<section class="panel" style="margin-top:16px"><header><h2>جدولي الشهري</h2>'+monthNav()+'</header><div class="tw">'+scheduleTable(m,U.smonth,true)+'</div></section>';
@@ -2073,6 +2091,7 @@ Object.assign(ACT,{
  freezeReq:d=>freezeReqModal(S.subs.find(x=>x.id===d.id)),
  newFreeze:()=>newFreezeModal(),
  approveReq:d=>requireManager(()=>decideReq(d.id,true)),
+ editReq:d=>editReqModal(d.id),
  rejectReq:d=>requireManager(()=>rejectModal(d.id)),
  ptAdd:()=>ptAddModal(),
  ptOpen:d=>ptOpenModal(S.pt.find(x=>x.id===d.id)),

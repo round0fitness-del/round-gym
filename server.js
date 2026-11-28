@@ -252,6 +252,7 @@ function auditOp(p, c, op, old, v) {
   if (c === 'treq' && v && old && old.status !== v.status) return audit(p, v.status === 'approved' ? 'اعتماد طلب مدربة' : 'رفض طلب مدربة', mTr(v.trainerId) + ' · ' + ({ leave: 'إجازة', avail: 'تعديل التوفر', fix: 'تصحيح رصيد' })[v.type] + (v.from ? ' · ' + v.from + ' ← ' + v.to : ''), c, v.id);
   if (c === 'exp' && v && old && !old.paidAt && v.paidAt) return audit(p, 'سداد مستحق مورد', (v.supplier || v.cat) + ' · ' + fmtMoney(v.amount), c, v.id);
   if (c === 'members' && del && old) return audit(p, 'حذف عضو', old.name + ' · ' + old.code, c, old.id);
+  if (c === 'freezeReq' && old && v && old.status === v.status && (old.days !== v.days || old.from !== v.from)) return audit(p, 'تعديل مدة طلب تجميد', mName(v.memberId) + ' · ' + old.days + ' ← ' + v.days + ' يوم' + (old.from !== v.from ? ' · يبدأ ' + v.from : ''), c, v.id);
   if (c === 'freezeReq' && old && v && old.status !== v.status) return audit(p, v.status === 'approved' ? 'اعتماد طلب تجميد' : v.status === 'rejected' ? 'رفض طلب تجميد' : 'تحديث طلب تجميد', mName(v.memberId) + ' · ' + v.days + ' يوم', c, v.id);
   if (c === 'shifts' && !old && v) return audit(p, 'إغلاق وردية', 'المتوقع ' + fmtMoney(v.expTotal) + ' · المعدود ' + fmtMoney(v.cntTotal) + ' · الفرق ' + fmtMoney(v.diff), c, v.id);
   if (c === 'daily' && del && old) return audit(p, 'حذف زيارة يومية', old.name + ' · ' + fmtMoney(old.amount), c, old.id);
@@ -303,7 +304,7 @@ function viewFor(p) {
   return {
     settings: set, trainers, plans: s.plans || [], classes: (s.classes || []).map(c => { const o = Object.assign({}, c); delete o.trainerId; return o; }),
     members: (s.members || []).filter(m => m.id === me),
-    subs: own(s.subs), pay: own(s.pay), att: own(s.att), pt: own(s.pt), freezeReq: own(s.freezeReq),
+    subs: own(s.subs), pay: own(s.pay), att: own(s.att), pt: own(s.pt), freezeReq: own(s.freezeReq).map(x => { const o = Object.assign({}, x); if (o.reqDays && o.reqDays !== o.days) o.std = 1; delete o.reqDays; delete o.editBy; delete o.edited; return o; }),
     ptPacks: own(s.ptPacks), ptSess: own(s.ptSess), ptPlans: s.ptPlans || [], fb: own(s.fb).map(x => { const o = Object.assign({}, x); delete o.note; return o; }),
     book: (s.book || []).map(b => b.memberId === me ? b : { id: b.id, classId: b.classId, date: b.date }),
     posts: appPosts(s),

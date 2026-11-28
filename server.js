@@ -683,6 +683,19 @@ async function botApi(req, res, route) {
     const m = memberByPhone(b.phone);
     return send(res, 200, m ? { found: true, member: memberSummary(s, m) } : { found: false });
   }
+  if (route === 'notify' && method === 'POST') {
+    // alerts from the WhatsApp conversations page: complaints, customers waiting for a reply, daily summary
+    const office = () => db.users.filter(u => u.role === 'manager' || u.role === 'reception').map(u => 'u:' + u.id);
+    const to = b.to, keys = to === 'office' ? office() : to === 'managers' ? managerKeys() : [];
+    if (to && typeof to === 'object') {
+      const u = db.users.find(x => 'u:' + x.id === String(to.user || ''));
+      if (u) keys.push('u:' + u.id); else keys.push(...office());
+      if (to.office) keys.push(...office());
+    }
+    const clean = (x, n) => String(x || '').replace(/[<>\u0000-\u001f]/g, ' ').trim().slice(0, n);
+    await notify(keys, { title: clean(b.title, 80) || 'واتساب النادي', body: clean(b.body, 180), url: /^\/app(#[a-z-]*)?$/.test(String(b.url || '')) ? b.url : '/app#inbox', tag: clean(b.tag, 60) || 'wa' });
+    return send(res, 200, { ok: true, n: keys.length });
+  }
   if (route === 'lead' && method === 'POST') {
     const clean = (x, n) => String(x || '').replace(/[<>\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
     const phone = '0' + phone9(b.phone), name = clean(b.name, 60) || 'عميل واتساب', today = ksaDate();
@@ -900,8 +913,9 @@ async function api(req, res, route) {
   }
   if (route.startsWith('wa/')) {
     const r = route.slice(3);
-    const IB = ['inbox', 'inbox/c', 'inbox/update', 'inbox/analyze', 'inbox/send'];
+    const IB = ['inbox', 'inbox/c', 'inbox/update', 'inbox/analyze', 'inbox/send', 'inbox/tpl', 'inbox/byphone', 'inbox/media'], IBM = ['inbox/report', 'inbox/tpl/save'];
     need(r === 'send' || r === 'status' ? OFFICE : IB.indexOf(r) >= 0 ? ['manager', 'reception'] : ['manager']);
+    const deskUsers = () => db.users.filter(u => u.role === 'manager' || u.role === 'reception').map(u => ({ id: 'u:' + u.id, name: u.name || u.username }));
     const key = String(process.env.BOT_KEY || '');
     if (key.length < 16) throw httpErr(409, 'ربط الواتساب غير مفعّل في الاستضافة (BOT_KEY)');
     const b = method === 'POST' ? await readBody(req, 400000) : null;
@@ -911,20 +925,32 @@ async function api(req, res, route) {
       audit(p, 'إرسال رسائل واتساب من رقم النادي', L.length + ' رسالة' + (b && b.purpose ? ' · ' + String(b.purpose).slice(0, 60) : ''), 'wa');
     } else if (r === 'inbox/send') {
       if (!b || !String(b.text || '').trim()) throw httpErr(400, 'اكتب نص الرد');
-      b.by = p.name;
+      b.by = p.name; b.uid = p.key;
       audit(p, 'رد على عميل من صفحة محادثات واتساب', String(b.text).trim().slice(0, 100), 'wa', String(b.id || '').slice(0, 60)); persist();
-    } else if (r === 'inbox/update' && b && b.status) {
-      audit(p, 'تغيير حالة محادثة واتساب', ({ new: 'تحتاج رد', open: 'قيد المتابعة', done: 'تم الحل' })[b.status] || '', 'wa', String(b.id || '').slice(0, 60)); persist();
+    } else if (r === 'inbox/update' && b) {
+      const cid = String(b.id || '').slice(0, 60);
+      if (b.status) audit(p, 'تغيير حالة محادثة واتساب', ({ new: 'تحتاج رد', open: 'قيد المتابعة', done: 'تم الحل' })[b.status] || '', 'wa', cid);
+      if (b.assign !== undefined) {
+        const u = b.assign ? deskUsers().find(x => x.id === String(b.assign)) : null;
+        if (b.assign && !u) throw httpErr(400, 'الموظف غير موجود');
+        b.assign = u;
+        audit(p, 'إسناد محادثة واتساب', u ? u.name : 'إلغاء الإسناد', 'wa', cid);
+      }
+      if (b.category !== undefined) audit(p, 'تصحيح تصنيف محادثة واتساب', String(b.category || 'تلقائي').slice(0, 40), 'wa', cid);
+      if (b.status || b.assign !== undefined || b.category !== undefined) persist();
+    } else if (r === 'inbox/tpl/save') {
+      audit(p, 'تعديل الردود الجاهزة للواتساب', ((b && b.tpl) || []).length + ' رد', 'wa'); persist();
     } else if (['pair', 'toggle', 'logout'].indexOf(r) >= 0) audit(p, { pair: 'طلب رمز ربط واتساب النادي', toggle: 'تشغيل/إيقاف الرد الآلي في الواتساب', logout: 'فصل رقم واتساب النادي' }[r], '', 'wa');
-    else if (['status', 'sent'].concat(IB).indexOf(r) < 0) throw httpErr(404, 'غير موجود');
+    else if (['status', 'sent'].concat(IB, IBM).indexOf(r) < 0) throw httpErr(404, 'غير موجود');
     const base = String(process.env.WA_URL || 'http://whatsapp-agent.railway.internal:8080').replace(/\/$/, '');
     let out, code = 502;
     try {
-      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), r === 'inbox/analyze' ? 60000 : 15000);
+      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), r === 'inbox/analyze' ? 60000 : r === 'inbox/media' ? 40000 : 15000);
       const rr = await fetch(base + '/bot/' + r, { method: b ? 'POST' : 'GET', headers: { 'x-bot-key': key, 'content-type': 'application/json' }, body: b ? JSON.stringify(b) : undefined, signal: ctl.signal });
       clearTimeout(tm); code = rr.status; out = await rr.json().catch(() => ({}));
     } catch (e) { throw httpErr(503, 'خدمة الواتساب لا تستجيب الآن. حاول بعد دقيقة'); }
     if (code >= 400) throw httpErr(code === 401 ? 502 : code, out.error || 'خطأ من خدمة الواتساب');
+    if (r === 'inbox') { out.staff = deskUsers(); out.me = p.key; }
     return send(res, 200, out, { 'Cache-Control': 'no-store' });
   }
   if (route === 'golive' && method === 'POST') {

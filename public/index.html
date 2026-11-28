@@ -1413,8 +1413,9 @@ function profileModal(m){
   '<div class="acts">'+btn('checkin','تسجيل حضور','sm pri','data-id="'+m.id+'"')+btn('renew',i.st==='none'?'اشتراك':'تجديد','sm','data-id="'+m.id+'"')+btn('memberCard','بطاقة المشترك','sm','data-id="'+m.id+'"')+(isOffice()?btn('ptSell','باقة تدريب','sm','data-id="'+m.id+'"'):'')+(isStaff()?btn('memberPin','كلمة مرور التطبيق','sm','data-id="'+m.id+'"'):'')+btn('openSchedule','الجدول الشهري','sm','data-id="'+m.id+'"')+btn('editMember','تعديل','sm','data-id="'+m.id+'"')+'<a class="btn sm" target="_blank" rel="noopener" href="'+waLink(m,i.st==='expired'?'expired':'expiring')+'">'+ic('msg',14)+' واتساب</a></div></div>'+
   '<div class="qrbox"><div id="qr"></div><small>'+esc(m.code)+'</small></div></div>'+
   '<div class="sec"><h4>الاشتراكات</h4>'+sl+'</div>'+
-  '<div class="sec"><h4>آخر الزيارات ('+visits.length+' زيارة)</h4><div class="chipline">'+(visits.slice(0,10).map(v=>'<span>'+fdate(v.date,{day:'numeric',month:'short'})+' '+ft(v.time)+'</span>').join('')||'<span>لا توجد زيارات</span>')+'</div></div>',
-  null,{noForm:true,wide:true,noFocus:true,mount:()=>drawQR('#qr',m,100)});
+  '<div class="sec"><h4>آخر الزيارات ('+visits.length+' زيارة)</h4><div class="chipline">'+(visits.slice(0,10).map(v=>'<span>'+fdate(v.date,{day:'numeric',month:'short'})+' '+ft(v.time)+'</span>').join('')||'<span>لا توجد زيارات</span>')+'</div></div>'+
+  ((SESS.role==='manager'||SESS.role==='reception')?'<div class="sec" id="pwa"><h4>محادثات واتساب</h4><p class="note">جارٍ التحميل…</p></div>':''),
+  null,{noForm:true,wide:true,noFocus:true,mount:()=>{drawQR('#qr',m,100);if(SESS.role==='manager'||SESS.role==='reception')ibProfile(m)}});
 }
 
 /* ---------- actions ---------- */
@@ -6251,7 +6252,9 @@ ROLES.reception.pages.push('inbox');
 const IB_CATS=['استفسار اشتراك جديد','تدريب شخصي','برامج الأطفال','تجديد أو تجميد','الأسعار والعروض','المواعيد والجدول','حجز','شكوى','أخرى'];
 const IB_ST={new:['تحتاج رد','bad'],open:['قيد المتابعة','warn'],done:['تم الحل','good']};
 const IB_FROM={c:'العميل',bot:'الرد الآلي',staff:'الموظف'};
-U.ib={list:[],loaded:false,err:''};U.ibCat='';U.ibSt='';U.ibQ='';U.ibWho='';
+const IB_MD={image:['صورة','عرض الصورة'],sticker:['ملصق','عرض الملصق'],audio:['رسالة صوتية','تشغيل الرسالة الصوتية'],video:['فيديو','تشغيل الفيديو'],doc:['ملف','تنزيل الملف']};
+U.ib={list:[],loaded:false,err:'',staff:[],me:''};U.ibCat='';U.ibSt='';U.ibQ='';U.ibWho='';U.ibAs='';U.ibTab='chats';U.ibDays=7;U.ibRep=null;U.ibTpl=null;
+const ibMedia={};
 let ibTimer=null;
 (()=>{const s=document.createElement('style');s.textContent=`
 .ibx{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:14px;align-items:start}
@@ -6260,21 +6263,30 @@ let ibTimer=null;
 .ib-i:hover{border-color:var(--accent)}.ib-i[aria-current=true]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}
 .ib-h{display:flex;justify-content:space-between;gap:8px;align-items:center}.ib-h b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ib-s{color:var(--muted);font-size:13px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.ib-tg{display:flex;flex-wrap:wrap;gap:4px}
+.ib-tg{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 .ib-star{color:#f59e0b;letter-spacing:1px;white-space:nowrap;font-size:14px}
 .ib-p{position:sticky;top:12px}
+.ib-ctl{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 12px}.ib-ctl label{display:grid;gap:2px;font-size:12px;color:var(--muted);flex:1 1 150px}.ib-ctl select{min-height:38px}
 .ib-who{display:grid;gap:8px;padding:12px 14px;border-radius:14px;border:1px dashed var(--line);margin:0 16px 12px}
 .ib-an{display:grid;gap:10px;padding:14px;border-radius:14px;background:var(--surface-2);margin:0 16px 12px}.ib-an h3{font-size:14px;margin:0 0 2px}.ib-an p{margin:0}
 .ib-an ul{margin:2px 0 0;padding-inline-start:18px;font-size:13px}
 .ib-sec{padding:0 16px 12px;display:grid;gap:6px}.ib-sec textarea{width:100%;min-height:70px;font:inherit;border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--surface);color:inherit;resize:vertical}
+.ib-tpl{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:4px}.ib-tpl .chip{flex:none;white-space:nowrap;min-height:32px;font-size:13px}
 .ib-msgs{display:grid;gap:6px;max-height:460px;overflow-y:auto;padding:12px;background:var(--surface-2);border-radius:14px;margin:0 16px 16px}
 .ib-b{max-width:85%;padding:6px 10px;border-radius:12px;background:var(--surface);white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;justify-self:start}
 .ib-b.me{justify-self:end;background:var(--good-soft)}.ib-b small{display:block;color:var(--muted);font-size:11px}
+.ib-b img,.ib-b video{display:block;max-width:100%;max-height:320px;border-radius:10px;margin-top:6px}.ib-b audio{display:block;width:240px;max-width:100%;margin-top:6px}
+.ib-md{margin-top:6px;min-height:34px;font-size:13px}
 .ib-f{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px;align-items:center}.ib-f input{flex:1 1 220px;min-height:40px}
 .ib-chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:10px}.ib-chips .chip{flex:none;white-space:nowrap}.ib-chips .chip[aria-pressed=true]{background:var(--accent);color:var(--accent-ink,#fff);border-color:var(--accent)}
+.ib-tabs{display:flex;gap:6px;margin:0 0 14px}
+.ib-rep{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px;align-items:start}
+.ib-bar{display:grid;grid-template-columns:9em minmax(0,1fr) 2.5em;gap:8px;align-items:center;font-size:13px;padding:3px 0}.ib-bar i{display:block;height:9px;border-radius:5px;background:var(--accent)}
+.ib-days{display:flex;align-items:flex-end;gap:4px;height:120px;padding-top:8px}.ib-days div{flex:1;display:grid;gap:3px;justify-items:center;font-size:11px;color:var(--muted);min-width:0}.ib-days i{display:block;width:100%;max-width:26px;border-radius:5px 5px 0 0;background:var(--accent)}
 @media(max-width:900px){.ibx{grid-template-columns:minmax(0,1fr)}.ib-l{max-height:none}.ib-p{position:static}}`;document.head.appendChild(s)})();
 const ibStars=n=>'<span class="ib-star" aria-label="تقييم '+n+' من 5">'+'★'.repeat(n)+'☆'.repeat(5-n)+'</span>';
 const ibTime=t=>t?new Date(t).toLocaleString(LOC,{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'';
+const ibMin=n=>n==null?'–':n<1?'أقل من دقيقة':n<60?n+' د':Math.floor(n/60)+' س'+(n%60?' '+(n%60)+' د':'');
 const ib9=p=>String(p||'').replace(/\D/g,'').slice(-9);
 // links a WhatsApp conversation to the member or lead with the same phone number
 function ibWho(c){
@@ -6298,73 +6310,157 @@ function ibCardHtml(c){
   '<div class="acts">'+btn('editLead','فتح ملف العميل المحتمل','sm pri','data-id="'+l.id+'"')+'</div></div>'}
  return '<div class="ib-who"><div class="ib-h"><b>غير مسجل في النظام</b><span class="pill">جديد</span></div><p class="note" style="margin:0">هذا الرقم ليس عضواً ولا عميلاً محتملاً.</p><div class="acts">'+btn('ibLead','إضافة كعميل محتمل','sm pri')+'</div></div>';
 }
+const ibWaitMin=c=>c.wait?Math.max(0,Math.round((Date.now()-c.wait)/60e3)):0;
 function ibView(){
  const q=U.ibQ.trim().toLowerCase();
- return U.ib.list.filter(c=>(!U.ibCat||(c.ai&&c.ai.category===U.ibCat))&&(!U.ibSt||c.status===U.ibSt)&&(!U.ibWho||ibWho(c).k===U.ibWho)&&(!q||(ibName(c)+' '+(c.phone||'')+' '+(c.last.x||'')+' '+(c.ai?c.ai.summary:'')).toLowerCase().includes(q)));
+ return U.ib.list.filter(c=>(!U.ibCat||(c.ai&&c.ai.category===U.ibCat))&&(!U.ibSt||c.status===U.ibSt)&&(!U.ibWho||ibWho(c).k===U.ibWho)&&
+  (!U.ibAs||(U.ibAs==='mine'?c.as&&c.as.id===U.ib.me:U.ibAs==='none'?!c.as:U.ibAs==='wait'?!!c.wait:true))&&
+  (!q||(ibName(c)+' '+(c.phone||'')+' '+(c.last.x||'')+' '+(c.ai?c.ai.summary:'')).toLowerCase().includes(q)));
 }
+const ibChips=(label,act,cur,opts,count)=>'<div class="ib-chips" role="group" aria-label="'+label+'">'+opts.map(x=>'<button type="button" class="chip" data-act="'+act+'" data-k="'+esc(x[0])+'" aria-pressed="'+(x[0]===cur)+'">'+esc(x[1])+(x[0]?' <small class="note">'+count(x[0])+'</small>':'')+'</button>').join('')+'</div>';
 function ibTopHtml(){
  const L=U.ib.list,rated=L.filter(c=>c.ai),avg=rated.length?(rated.reduce((s,c)=>s+c.ai.rating,0)/rated.length).toFixed(1):'–';
- return '<div class="strip s4" style="margin:0 0 14px"><div class="kpi"><span>كل المحادثات</span><b>'+L.length+'</b></div><div class="kpi"><span>تحتاج رد</span><b>'+L.filter(c=>c.status==='new').length+'</b></div><div class="kpi"><span>متوسط تقييم الخدمة</span><b>'+avg+' <small>/ 5</small></b></div><div class="kpi"><span>شكاوى مفتوحة</span><b>'+L.filter(c=>c.ai&&c.ai.category==='شكوى'&&c.status!=='done').length+'</b></div></div>'+
- '<div class="ib-chips" role="group" aria-label="التصنيف">'+[''].concat(IB_CATS).map(k=>'<button type="button" class="chip" data-act="ibCat" data-k="'+esc(k)+'" aria-pressed="'+(k===U.ibCat)+'">'+(k?esc(k):'الكل')+' <small class="note">'+(k?L.filter(c=>c.ai&&c.ai.category===k).length:L.length)+'</small></button>').join('')+'</div>'+
- '<div class="ib-chips" role="group" aria-label="الحالة">'+[['','كل الحالات']].concat(Object.keys(IB_ST).map(k=>[k,IB_ST[k][0]])).map(x=>'<button type="button" class="chip" data-act="ibStf" data-k="'+x[0]+'" aria-pressed="'+(x[0]===U.ibSt)+'">'+x[1]+(x[0]?' <small class="note">'+L.filter(c=>c.status===x[0]).length+'</small>':'')+'</button>').join('')+'</div>'+
- '<div class="ib-chips" role="group" aria-label="نوع المرسل">'+[['','كل المرسلين'],['m','أعضاء'],['l','عملاء محتملون'],['n','غير مسجلين']].map(x=>'<button type="button" class="chip" data-act="ibWhoF" data-k="'+x[0]+'" aria-pressed="'+(x[0]===U.ibWho)+'">'+x[1]+(x[0]?' <small class="note">'+L.filter(c=>ibWho(c).k===x[0]).length+'</small>':'')+'</button>').join('')+'</div>';
+ return '<div class="strip s4" style="margin:0 0 14px"><div class="kpi"><span>كل المحادثات</span><b>'+L.length+'</b></div><div class="kpi"><span>تنتظر رد الآن</span><b>'+L.filter(c=>c.wait).length+'</b></div><div class="kpi"><span>متوسط تقييم الخدمة</span><b>'+avg+' <small>/ 5</small></b></div><div class="kpi"><span>شكاوى مفتوحة</span><b>'+L.filter(c=>c.ai&&c.ai.category==='شكوى'&&c.status!=='done').length+'</b></div></div>'+
+ ibChips('التصنيف','ibCat',U.ibCat,[['','الكل']].concat(IB_CATS.map(k=>[k,k])),k=>L.filter(c=>c.ai&&c.ai.category===k).length)+
+ ibChips('الحالة','ibStf',U.ibSt,[['','كل الحالات']].concat(Object.keys(IB_ST).map(k=>[k,IB_ST[k][0]])),k=>L.filter(c=>c.status===k).length)+
+ ibChips('الإسناد','ibAsF',U.ibAs,[['','الكل'],['wait','تنتظر رد'],['mine','المسندة لي'],['none','غير مسندة']],k=>L.filter(c=>k==='wait'?c.wait:k==='mine'?c.as&&c.as.id===U.ib.me:!c.as).length)+
+ ibChips('نوع المرسل','ibWhoF',U.ibWho,[['','كل المرسلين'],['m','أعضاء'],['l','عملاء محتملون'],['n','غير مسجلين']],k=>L.filter(c=>ibWho(c).k===k).length);
 }
 function ibListHtml(){
  const v=ibView();
  if(!v.length)return '<section class="card empty-big"><span class="eic">'+ic('msg',30)+'</span><h2>'+(U.ib.list.length?'لا توجد نتائج':'لا توجد محادثات بعد')+'</h2><p class="note">'+(U.ib.list.length?'غيّر البحث أو التصنيف.':'أي رسالة تصل لرقم النادي من الآن تظهر هنا تلقائياً.')+'</p></section>';
- return v.map(c=>{const st=IB_ST[c.status]||IB_ST.new;return '<button type="button" class="ib-i" data-act="ibOpen" data-id="'+esc(c.id)+'" aria-current="'+(c.id===U.ibSel)+'">'+
+ return v.map(c=>{const st=IB_ST[c.status]||IB_ST.new,wm=ibWaitMin(c);return '<button type="button" class="ib-i" data-act="ibOpen" data-id="'+esc(c.id)+'" aria-current="'+(c.id===U.ibSel)+'">'+
   '<span class="ib-h"><b>'+esc(ibName(c))+'</b>'+(c.ai?ibStars(c.ai.rating):'')+'</span>'+
-  '<span class="ib-tg"><span class="pill '+st[1]+'">'+st[0]+'</span>'+ibWhoTag(c)+(c.ai?'<span class="pill">'+esc(c.ai.category)+'</span>'+(c.ai.urgency==='عاجل'?'<span class="pill bad">عاجل</span>':''):'<span class="pill">بانتظار التحليل</span>')+'<small class="note" style="margin-inline-start:auto">'+esc(ibTime(c.at))+'</small></span>'+
-  '<span class="ib-s">'+esc(c.ai&&!c.pending?c.ai.summary:(IB_FROM[c.last.f]||'')+': '+(c.last.x||''))+'</span></button>'}).join('');
+  '<span class="ib-tg"><span class="pill '+st[1]+'">'+st[0]+'</span>'+(c.wait?'<span class="pill '+(wm>=15?'bad':'warn')+'">تنتظر '+ibMin(wm)+'</span>':'')+ibWhoTag(c)+(c.ai?'<span class="pill">'+esc(c.ai.category)+'</span>'+(c.ai.urgency==='عاجل'?'<span class="pill bad">عاجل</span>':''):'<span class="pill">بانتظار التحليل</span>')+'</span>'+
+  '<span class="ib-s">'+esc(c.ai&&!c.pending?c.ai.summary:(IB_FROM[c.last.f]||'')+': '+(c.last.x||''))+'</span>'+
+  '<span class="ib-h"><small class="note">'+(c.as?'مسندة إلى '+esc(c.as.name):'غير مسندة')+'</small><small class="note">'+esc(ibTime(c.at))+'</small></span></button>'}).join('');
 }
 function ibWa(ph){let d=String(ph||'').replace(/\D/g,'');if(/^05\d{8}$/.test(d))d='966'+d.slice(1);return /^\d{9,15}$/.test(d)?'https://wa.me/'+d:''}
+function ibMdHtml(m){
+ const md=m.md;if(!md)return '';const t=IB_MD[md.type]||IB_MD.doc,k=md.id||'';
+ if(md.big)return '<div class="note">'+t[0]+' كبير الحجم، افتحه من جوال النادي.</div>';
+ if(md.err||!md.id)return '<div class="note">تعذّر حفظ ال'+t[0]+'، افتحه من جوال النادي.</div>';
+ const got=ibMedia[k];
+ if(got&&got.url){
+  if(md.type==='image'||md.type==='sticker')return '<img src="'+got.url+'" alt="'+t[0]+' من المحادثة" loading="lazy">';
+  if(md.type==='audio')return '<audio controls src="'+got.url+'"></audio>';
+  if(md.type==='video')return '<video controls src="'+got.url+'"></video>';
+  return '<a class="btn sm ib-md" href="'+got.url+'" download="'+esc(md.name||'ملف')+'">'+ic('file',14)+' حفظ '+esc(md.name||'الملف')+'</a>';
+ }
+ return '<button type="button" class="btn sm ib-md" data-act="ibMd" data-mid="'+esc(k)+'">'+(got&&got.busy?'جارٍ التحميل…':t[1]+(md.sec?' ('+md.sec+' ث)':''))+'</button>';
+}
+function ibTplHtml(){
+ const L=U.ibTpl||[];
+ return '<div class="ib-h"><small class="note">ردود جاهزة</small>'+(isManager()?'<button type="button" class="link" data-act="ibTplEdit" style="font-size:13px">'+ic('edit',13)+' إدارة الردود</button>':'')+'</div>'+
+  '<div class="ib-tpl" role="group" aria-label="ردود جاهزة">'+(L.length?L.map(x=>'<button type="button" class="chip" data-act="ibTplUse" data-id="'+esc(x.id)+'" title="'+esc(x.text)+'">'+esc(x.title)+'</button>').join(''):'<small class="note">'+(U.ibTpl?'لا توجد ردود جاهزة بعد.':'جارٍ تحميل الردود الجاهزة…')+'</small>')+'</div>';
+}
 function ibPaneHtml(){
  if(!U.ibSel)return '<div class="empty-big" style="padding:30px;text-align:center"><span class="eic">'+ic('msg',30)+'</span><h2>اختر محادثة</h2><p class="note">تظهر هنا الرسائل والتصنيف والتقييم والحل المقترح.</p></div>';
  const c=U.ibConv;if(!c||c.jid!==U.ibSel)return '<p class="note" style="padding:20px">جارٍ فتح المحادثة…</p>';
- const a=c.ai,link=ibWa(c.phone),pend=c.msgs.length>(c.aiN||0);
- let h='<header class="card-h"><div><h2>'+esc(ibName(c))+'</h2><p class="note">'+(c.phone?'<span class="ltr num">'+esc(c.phone)+'</span> · ':'')+c.msgs.length+' رسالة'+(link?' · <a href="'+esc(link)+'" target="_blank" rel="noopener">فتح في واتساب</a>':'')+'</p></div>'+
-  '<select data-ibst="1" aria-label="حالة المحادثة">'+Object.keys(IB_ST).map(k=>'<option value="'+k+'"'+(k===c.status?' selected':'')+'>'+IB_ST[k][0]+'</option>').join('')+'</select></header>'+ibCardHtml(c);
- if(a){h+='<div class="ib-an"><div class="ib-tg"><span class="pill">'+esc(a.category)+'</span><span class="pill '+(a.urgency==='عاجل'?'bad':a.urgency==='متوسط'?'warn':'')+'">'+esc(a.urgency)+'</span><span class="pill '+(/منزعج|غاضب/.test(a.sentiment)?'bad':a.sentiment==='راضٍ'?'good':'')+'">العميل '+esc(a.sentiment)+'</span><span class="pill">فرصة البيع: '+esc(a.sales)+'</span></div>'+
+ const a=c.ai,link=ibWa(c.phone),pend=c.msgs.length>(c.aiN||0),staff=U.ib.staff||[],asId=c.as&&c.as.id;
+ let h='<header class="card-h"><div><h2>'+esc(ibName(c))+'</h2><p class="note">'+(c.phone?'<span class="ltr num">'+esc(c.phone)+'</span> · ':'')+c.msgs.length+' رسالة'+(link?' · <a href="'+esc(link)+'" target="_blank" rel="noopener">فتح في واتساب</a>':'')+'</p></div></header>'+
+  '<div class="ib-ctl"><label>الحالة<select data-ibst="1">'+Object.keys(IB_ST).map(k=>'<option value="'+k+'"'+(k===c.status?' selected':'')+'>'+IB_ST[k][0]+'</option>').join('')+'</select></label>'+
+  '<label>مسندة إلى<select data-ibas="1"><option value="">غير مسندة</option>'+staff.map(u=>'<option value="'+esc(u.id)+'"'+(u.id===asId?' selected':'')+'>'+esc(u.name)+'</option>').join('')+(asId&&!staff.some(u=>u.id===asId)?'<option value="'+esc(asId)+'" selected>'+esc(c.as.name)+'</option>':'')+'</select></label>'+
+  '<label>التصنيف<select data-ibcat="1"><option value="">'+(a&&!a.manualCat?'تلقائي: '+esc(a.category):'تلقائي')+'</option>'+IB_CATS.map(k=>'<option'+(c.cat===k?' selected':'')+'>'+esc(k)+'</option>').join('')+'</select></label></div>'+ibCardHtml(c);
+ if(a){h+='<div class="ib-an"><div class="ib-tg"><span class="pill">'+esc(a.category)+(a.manualCat?' (مُصحَّح يدوياً)':'')+'</span><span class="pill '+(a.urgency==='عاجل'?'bad':a.urgency==='متوسط'?'warn':'')+'">'+esc(a.urgency)+'</span><span class="pill '+(/منزعج|غاضب/.test(a.sentiment)?'bad':a.sentiment==='راضٍ'?'good':'')+'">العميل '+esc(a.sentiment)+'</span><span class="pill">فرصة البيع: '+esc(a.sales)+'</span>'+(c.leadDone==='lead'?'<span class="pill info">أُضيف للعملاء المحتملين تلقائياً</span>':'')+'</div>'+
   '<div><h3>تقييم خدمة النادي '+ibStars(a.rating)+' '+a.rating+'/5</h3>'+(a.notes&&a.notes.length?'<ul>'+a.notes.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul>':'')+'</div>'+
   '<div><h3>الملخص</h3><p>'+esc(a.summary)+'</p></div><div><h3>الحل المقترح</h3><p>'+esc(a.solution)+'</p></div>'+
   '<small class="note">'+(a.by==='rules'?'تحليل سريع بالكلمات المفتاحية (يصير أدق تلقائياً عند إضافة مفتاح Claude لخدمة الواتساب)':'حلّلها الذكاء الاصطناعي')+' · آخر تحليل: '+esc(ibTime(c.aiAt))+(pend?' · وصلت رسائل جديدة بعده وسيُحدَّث تلقائياً':'')+'</small></div>';}
  else h+='<div class="ib-an"><p>'+'تُحلَّل المحادثة تلقائياً بعد '+(U.ib.quiet||10)+' دقائق من آخر رسالة.'+'</p></div>';
- h+='<div class="ib-sec"><b>الرد'+(a&&a.reply?' (مقترح، تقدر تعدّله)':'')+'</b><textarea id="ibR" maxlength="3500" placeholder="اكتب ردك للعميل">'+esc(a&&a.reply||'')+'</textarea><div class="acts">'+btn('ibSend',ic('msg',15)+' إرسال من رقم النادي','sm pri')+btn('ibCopy','نسخ','sm')+btn('ibRe',a?'إعادة التحليل':'تحليل الآن','sm')+'</div><small class="note">الإرسال من هنا يُسجَّل باسمك، ويوقف الرد الآلي في هذه المحادثة مؤقتاً.</small></div>';
+ h+='<div class="ib-sec"><b>الرد'+(a&&a.reply?' (مقترح، تقدر تعدّله)':'')+'</b><div id="ibTp">'+ibTplHtml()+'</div><textarea id="ibR" maxlength="3500" placeholder="اكتب ردك للعميل أو اختر رداً جاهزاً">'+esc(a&&a.reply||'')+'</textarea><div class="acts">'+btn('ibSend',ic('msg',15)+' إرسال من رقم النادي','sm pri')+btn('ibCopy','نسخ','sm')+btn('ibRe',a?'إعادة التحليل':'تحليل الآن','sm')+'</div><small class="note">الإرسال من هنا يُسجَّل باسمك، ويوقف الرد الآلي في هذه المحادثة مؤقتاً.</small></div>';
  h+='<div class="ib-sec"><b>ملاحظات الفريق</b><textarea data-ibnote="1" maxlength="2000" placeholder="ملاحظة للمتابعة">'+esc(c.note||'')+'</textarea></div>';
- h+='<div class="ib-msgs" id="ibM">'+c.msgs.map(m=>'<div class="ib-b'+(m.f==='c'?'':' me')+'"><small>'+esc(m.f==='c'?ibName(c):(m.by&&m.f==='staff'?m.by:IB_FROM[m.f]))+' · '+esc(ibTime(m.t))+'</small>'+esc(m.x)+'</div>').join('')+'</div>';
+ h+='<div class="ib-msgs" id="ibM">'+c.msgs.map(m=>'<div class="ib-b'+(m.f==='c'?'':' me')+'"><small>'+esc(m.f==='c'?ibName(c):(m.by&&m.f==='staff'?m.by:IB_FROM[m.f]))+' · '+esc(ibTime(m.t))+'</small>'+(m.md&&/^\[.+\]$/.test(m.x)?'':esc(m.x))+(m.md?'<span data-mdbox="'+esc(m.md.id||'')+'">'+ibMdHtml(m)+'</span>':'')+'</div>').join('')+'</div>';
  return h;
 }
+/* ---- reports (managers) ---- */
+function ibRepHtml(){
+ const r=U.ibRep,per=ibChips('الفترة','ibDaysF',String(U.ibDays),[['1','اليوم'],['7','آخر ٧ أيام'],['30','آخر ٣٠ يوم']],()=> '').replace(/ <small class="note"><\/small>/g,'');
+ if(!r||r.days!==U.ibDays)return per+'<p class="note">جارٍ تجهيز التقرير…</p>';
+ const k=(t,v,s)=>'<div class="kpi"><span>'+t+'</span><b>'+v+(s?' <small>'+s+'</small>':'')+'</b></div>';
+ const cats=Object.keys(r.cats).sort((a,b)=>r.cats[b]-r.cats[a]),cmax=Math.max(1,...cats.map(x=>r.cats[x])),dmax=Math.max(1,...r.daily.map(x=>x.n));
+ const opp=(r.sales||[]).map(id=>U.ib.list.find(c=>c.id===id)).filter(c=>c&&ibWho(c).k!=='m');
+ return per+'<div class="strip s4" style="margin:0 0 14px">'+k('محادثات',r.total)+k('أرقام جديدة',r.fresh)+k('شكاوى',r.complaints)+k('متوسط تقييم الخدمة',r.avgRating==null?'–':r.avgRating,'/ 5')+'</div>'+
+ '<div class="strip s4" style="margin:0 0 14px">'+k('تنتظر رد الآن',r.waiting)+k('رسائل لم يُرد عليها',r.missed)+k('تم الحل',r.statuses.done||0)+k('فرص بيع مفتوحة',opp.length)+'</div>'+
+ '<div class="ib-rep"><section class="card"><header class="card-h"><h3>أداء الموظفين</h3></header><div class="tbl-wrap" style="padding:0 16px 16px"><table class="stack"><thead><tr><th>الموظف</th><th>ردود</th><th>محادثات</th><th>متوسط سرعة الرد</th><th>تقييم محادثاته</th></tr></thead><tbody>'+
+ (r.staff.length?r.staff.map(s=>'<tr><td>'+esc(s.name)+'</td><td class="num">'+s.replies+'</td><td class="num">'+s.convs+'</td><td class="num">'+ibMin(s.avgMin)+(s.medMin!=null?' <small class="mut">(الغالب '+ibMin(s.medMin)+')</small>':'')+'</td><td class="num">'+(s.rating==null?'–':s.rating+' / 5')+'</td></tr>').join(''):'<tr><td colspan="5" class="mut">لا توجد ردود في هذه الفترة</td></tr>')+
+ '</tbody></table><p class="note">سرعة الرد تُحسب من وصول رسالة العميل حتى أول رد، داخل أوقات الدوام فقط. «من جوال النادي» تعني الردود المكتوبة من الجوال مباشرة.</p></div></section>'+
+ '<section class="card"><header class="card-h"><h3>التصنيفات</h3></header><div style="padding:0 16px 16px">'+(cats.length?cats.map(x=>'<div class="ib-bar"><span>'+esc(x)+'</span><i style="width:'+(r.cats[x]/cmax*100)+'%"></i><span class="num">'+r.cats[x]+'</span></div>').join(''):'<p class="note">لا توجد محادثات مصنفة</p>')+
+ (r.daily.length>1?'<h3 style="font-size:14px;margin:14px 0 0">المحادثات حسب اليوم</h3><div class="ib-days">'+r.daily.map(x=>'<div title="'+x.d+': '+x.n+'"><span>'+x.n+'</span><i style="height:'+Math.max(4,x.n/dmax*80)+'px"></i><span>'+x.d.slice(8)+'</span></div>').join('')+'</div>':'')+'</div></section>'+
+ '<section class="card"><header class="card-h"><h3>فرص بيع تحتاج متابعة</h3></header><div style="padding:0 16px 16px">'+(opp.length?opp.slice(0,30).map(c=>'<div class="row" style="padding-inline:0"><div class="grow"><button type="button" class="link" data-act="ibGo" data-id="'+esc(c.id)+'">'+esc(ibName(c))+'</button><small>'+esc(c.ai.category)+' · فرصة '+esc(c.ai.sales)+' · '+esc(c.ai.summary||'')+'</small></div>'+ibWhoTag(c)+'</div>').join(''):'<p class="note">لا توجد فرص مفتوحة لغير المشتركين في هذه الفترة.</p>')+'</div></section></div>';
+}
+async function ibLoadRep(){const d=U.ibDays;try{const r=await api('wa/inbox/report',{method:'POST',body:{days:d}});if(U.ibDays!==d)return;U.ibRep=r;const box=$('#ibRepBox');if(box)box.innerHTML=ibRepHtml()}catch(e){toast(e.message)}}
 function ibDraw(){const t=$('#ibT'),l=$('#ibL');if(t)t.innerHTML=ibTopHtml();if(l)l.innerHTML=ibListHtml()}
 function ibDrawPane(){const p=$('#ibP');if(!p)return;p.innerHTML=ibPaneHtml();const m=$('#ibM');if(m)m.scrollTop=m.scrollHeight}
 async function ibLoad(id,quiet){
  if(!quiet){U.ibSel=id;U.ibConv=null;ibDraw();ibDrawPane();if(innerWidth<900){const p=$('#ibP');if(p)p.scrollIntoView({behavior:'smooth'})}}
+ if(!U.ibTpl)api('wa/inbox/tpl').then(r=>{U.ibTpl=r.tpl||[];const b=$('#ibTp');if(b)b.innerHTML=ibTplHtml()}).catch(()=>{});
  try{const r=await api('wa/inbox/c',{method:'POST',body:{id}});if(U.ibSel!==id)return;U.ibConv=r.conv;ibDrawPane()}catch(e){if(!quiet)toast(e.message)}
 }
 async function ibPoll(){
- try{const r=await api('wa/inbox');const first=!U.ib.loaded;U.ib={list:r.convs||[],loaded:true,err:'',ai:r.ai,quiet:r.quiet};
+ try{const r=await api('wa/inbox');const first=!U.ib.loaded;U.ib={list:r.convs||[],loaded:true,err:'',ai:r.ai,quiet:r.quiet,staff:r.staff||[],me:r.me||''};
   if(U.page!=='inbox')return;
-  if(first||!$('#ibL')){render();return}
+  if(first||(U.ibTab==='chats'&&!$('#ibL'))){render();return}
+  if(U.ibTab!=='chats')return;
   ibDraw();
   const s=U.ibSel&&U.ib.list.find(c=>c.id===U.ibSel),p=$('#ibP');
-  if(s&&U.ibConv&&(s.n!==U.ibConv.msgs.length||s.status!==U.ibConv.status||(s.ai&&s.ai.rating)!==(U.ibConv.ai&&U.ibConv.ai.rating))&&!(p&&p.contains(document.activeElement)&&document.activeElement.tagName==='TEXTAREA'))ibLoad(U.ibSel,true);
+  if(s&&U.ibConv&&(s.n!==U.ibConv.msgs.length||s.status!==U.ibConv.status||(s.ai&&s.ai.rating)!==(U.ibConv.ai&&U.ibConv.ai.rating)||(s.as&&s.as.id)!==(U.ibConv.as&&U.ibConv.as.id))&&!(p&&p.contains(document.activeElement)&&/TEXTAREA|SELECT/.test(document.activeElement.tagName)))ibLoad(U.ibSel,true);
  }catch(e){const was=U.ib.err;U.ib.err=e.message||'تعذّر الوصول لخدمة الواتساب';if(U.page==='inbox'&&!U.ib.loaded&&was!==U.ib.err)render()}
 }
 function ibStart(){if(ibTimer)return;ibPoll();ibTimer=setInterval(()=>{if(U.page!=='inbox'||document.hidden){clearInterval(ibTimer);ibTimer=null;return}ibPoll()},15000)}
 function pageInbox(){
- setTimeout(()=>{ibStart();const m=$('#ibM');if(m)m.scrollTop=m.scrollHeight},0);
+ setTimeout(()=>{ibStart();if(U.ibTab==='chats'){const m=$('#ibM');if(m)m.scrollTop=m.scrollHeight;if(U.ibSel&&(!U.ibConv||U.ibConv.jid!==U.ibSel))ibLoad(U.ibSel,true)}else ibLoadRep()},0);
+ if(U.ibTab==='rep'&&!isManager())U.ibTab='chats';
  let h=head('محادثات واتساب','كل محادثات رقم النادي تُسجَّل تلقائياً، وتُصنَّف وتُقيَّم مع حل مقترح ورد جاهز.');
+ if(isManager())h+='<div class="ib-tabs" role="tablist">'+[['chats','المحادثات'],['rep','التقارير وأداء الموظفين']].map(x=>'<button type="button" role="tab" class="btn sm'+(U.ibTab===x[0]?' pri':'')+'" aria-selected="'+(U.ibTab===x[0])+'" data-act="ibTabS" data-k="'+x[0]+'">'+x[1]+'</button>').join('')+'</div>';
  if(!U.ib.loaded)return h+'<section class="card empty-big"><span class="eic">'+ic('msg',30)+'</span><h2>'+(U.ib.err?'تعذّر الوصول لخدمة الواتساب':'جارٍ تحميل المحادثات…')+'</h2>'+(U.ib.err?'<p class="note">'+esc(U.ib.err)+'</p>'+btn('ibRetry','إعادة المحاولة','pri'):'')+'</section>';
+ if(U.ibTab==='rep')return h+'<div id="ibRepBox">'+ibRepHtml()+'</div>';
  return h+'<div id="ibT">'+ibTopHtml()+'</div><div class="ib-f"><input type="search" data-in="ibQ" value="'+esc(U.ibQ)+'" placeholder="ابحث بالاسم أو الرقم أو نص المحادثة" aria-label="بحث"></div>'+
   '<div class="ibx"><div class="ib-l" id="ibL">'+ibListHtml()+'</div><section class="card ib-p" id="ibP" aria-live="polite">'+ibPaneHtml()+'</section></div>';
 }
+/* ---- saved replies editor (managers) ---- */
+function ibTplModal(){
+ const L=(U.ibTpl||[]).map(x=>Object.assign({},x));
+ const row=(x,i)=>'<div class="fm" style="border:1px solid var(--line);border-radius:12px;padding:10px" data-tr="'+i+'">'+fld('العنوان',inp('tt'+i,x.title,'maxlength="40"'),'full')+fld('النص',(()=>'<textarea name="tx'+i+'" rows="3" maxlength="1500">'+esc(x.text)+'</textarea>')(),'full')+'<div class="full">'+btn('ibTplDel','حذف','sm','data-i="'+i+'"')+'</div></div>';
+ const draw=()=>'<p class="note">يمكنك كتابة {الاسم} ليُستبدل باسم العميل الأول عند الاستخدام.</p><div id="ibTplRows" style="display:grid;gap:10px">'+L.map(row).join('')+'</div><div style="margin-top:10px">'+btn('ibTplAdd',ic('plus',14)+' رد جديد','sm')+'</div>';
+ U.ibTplDraft=L;
+ openModal('الردود الجاهزة',draw(),v=>{
+  const out=U.ibTplDraft.map((x,i)=>({id:x.id,title:String(v['tt'+i]||'').trim(),text:String(v['tx'+i]||'').trim()})).filter(x=>x.title&&x.text);
+  api('wa/inbox/tpl/save',{method:'POST',body:{tpl:out}}).then(r=>{U.ibTpl=r.tpl;closeModal();toast('حُفظت الردود الجاهزة');const b=$('#ibTp');if(b)b.innerHTML=ibTplHtml()}).catch(e=>toast(e.message));
+  return 'keep';
+ },{wide:true,noFocus:true});
+}
+function ibTplSync(){const f=$('#modal form');if(!f)return;U.ibTplDraft.forEach((x,i)=>{const a=f.elements['tt'+i],b=f.elements['tx'+i];if(a)x.title=a.value;if(b)x.text=b.value})}
+/* ---- WhatsApp chats inside the member profile ---- */
+async function ibProfile(m){
+ const box=$('#pwa');if(!box)return;
+ try{const r=await api('wa/inbox/byphone',{method:'POST',body:{phone:m.phone}});const c=r.conv,b=$('#pwa');if(!b)return;
+  if(!c){b.innerHTML='<h4>محادثات واتساب</h4><p class="note">لا توجد محادثات مسجلة من رقم هذا العضو.</p>';return}
+  b.innerHTML='<h4>محادثات واتساب ('+c.n+' رسالة)</h4>'+(c.ai?'<p class="note">'+esc(c.ai.category)+' · '+ibStars(c.ai.rating)+' · '+esc(c.ai.summary||'')+'</p>':'')+
+  '<div class="ib-msgs" style="margin:0;max-height:260px">'+c.msgs.map(x=>'<div class="ib-b'+(x.f==='c'?'':' me')+'"><small>'+esc(x.f==='c'?m.name:(x.by&&x.f==='staff'?x.by:IB_FROM[x.f]))+' · '+esc(ibTime(x.t))+'</small>'+esc(x.x)+'</div>').join('')+'</div>'+
+  '<div class="acts" style="margin-top:8px">'+btn('ibGo','فتح في صفحة المحادثات','sm pri','data-id="'+esc(c.id)+'"')+'</div>';
+  const mm=b.querySelector('.ib-msgs');if(mm)mm.scrollTop=mm.scrollHeight;
+ }catch(e){const b=$('#pwa');if(b)b.innerHTML='<h4>محادثات واتساب</h4><p class="note">'+esc(e.message)+'</p>'}
+}
 IN.ibQ=v=>{U.ibQ=v;const l=$('#ibL');if(l)l.innerHTML=ibListHtml()};
+const ibUpd=(body,msg)=>{const id=U.ibSel;return api('wa/inbox/update',{method:'POST',body:Object.assign({id},body)}).then(r=>{if(U.ibSel===id){U.ibConv=r.conv;ibDrawPane()}toast(msg);ibPoll()}).catch(er=>toast(er.message))};
 Object.assign(ACT,{
  ibOpen:d=>ibLoad(d.id),
+ ibGo:d=>{if($('#modal'))closeModal();U.ibTab='chats';U.ibSel=d.id;U.ibConv=null;if(U.page==='inbox')render();else location.hash='#inbox'},
+ ibTabS:d=>{U.ibTab=d.k;render()},
+ ibDaysF:d=>{U.ibDays=+d.k;const box=$('#ibRepBox');if(box)box.innerHTML=ibRepHtml();ibLoadRep()},
  ibCat:d=>{U.ibCat=d.k;ibDraw()},
  ibStf:d=>{U.ibSt=d.k;ibDraw()},
+ ibAsF:d=>{U.ibAs=d.k;ibDraw()},
  ibWhoF:d=>{U.ibWho=d.k;ibDraw()},
  ibLead:()=>{const c=U.ibConv;if(!c)return;const a=c.ai;leadModal(null,{name:c.name||'',phone:'0'+ib9(c.phone),source:'واتساب',notes:'واتساب'+(a?': '+a.category+(a.summary?' · '+a.summary:''):'')})},
  ibRetry:()=>{U.ib.err='';render();ibPoll()},
+ ibTplUse:d=>{const x=(U.ibTpl||[]).find(y=>y.id===d.id),t=$('#ibR');if(!x||!t||!U.ibConv)return;const first=String(ibName(U.ibConv)).split(' ')[0];t.value=x.text.replace(/\{الاسم\}/g,/^\d/.test(first)?'':first).replace(/\s+([،,.!؟])/g,'$1');t.focus()},
+ ibTplEdit:()=>{if(U.ibTpl)ibTplModal();else api('wa/inbox/tpl').then(r=>{U.ibTpl=r.tpl||[];ibTplModal()}).catch(e=>toast(e.message))},
+ ibTplAdd:()=>{ibTplSync();U.ibTplDraft.push({id:'n'+Date.now().toString(36),title:'',text:''});const L=U.ibTplDraft;const box=$('#ibTplRows');if(box){const i=L.length-1;box.insertAdjacentHTML('beforeend','<div class="fm" style="border:1px solid var(--line);border-radius:12px;padding:10px" data-tr="'+i+'">'+fld('العنوان',inp('tt'+i,'','maxlength="40"'),'full')+fld('النص','<textarea name="tx'+i+'" rows="3" maxlength="1500"></textarea>','full')+'<div class="full">'+btn('ibTplDel','حذف','sm','data-i="'+i+'"')+'</div></div>');const n=$('#modal [name="tt'+i+'"]');if(n)n.focus()}},
+ ibTplDel:d=>{ibTplSync();const i=+d.i;const r=$('#modal [data-tr="'+i+'"]');if(r)r.remove();U.ibTplDraft[i]={id:U.ibTplDraft[i].id,title:'',text:''}},
+ ibMd:(d,b)=>{const id=U.ibSel,mid=d.mid;if(!id||!mid||(ibMedia[mid]&&ibMedia[mid].busy))return;ibMedia[mid]={busy:true};b.textContent='جارٍ التحميل…';b.disabled=true;
+  api('wa/inbox/media',{method:'POST',body:{id,mid}}).then(r=>{const bin=atob(r.data),u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);ibMedia[mid]={url:URL.createObjectURL(new Blob([u8],{type:r.mime}))};
+   const m=U.ibConv&&U.ibConv.msgs.find(x=>x.md&&x.md.id===mid),box=$('[data-mdbox="'+mid+'"]');if(m&&box)box.innerHTML=ibMdHtml(m)}).catch(e=>{delete ibMedia[mid];toast(e.message);b.disabled=false;b.textContent='إعادة المحاولة'})},
  ibCopy:()=>{const t=$('#ibR');if(!t||!t.value.trim())return;navigator.clipboard.writeText(t.value).then(()=>toast('نُسخ الرد')).catch(()=>{t.select();toast('انسخ النص المحدد')})},
  ibRe:(d,b)=>{const id=U.ibSel;if(!id)return;b.disabled=true;b.textContent='جارٍ التحليل…';
   api('wa/inbox/analyze',{method:'POST',body:{id}}).then(r=>{if(U.ibSel===id){U.ibConv=r.conv;ibDrawPane()}toast('تم التحليل');ibPoll()}).catch(e=>{toast(e.message);b.disabled=false;b.textContent='تحليل الآن'})},
@@ -6372,9 +6468,10 @@ Object.assign(ACT,{
   confirmModal('إرسال الرد','سيُرسل الرد للعميل من رقم واتساب النادي باسمك.','إرسال',()=>api('wa/inbox/send',{method:'POST',body:{id,text}}).then(r=>{if(U.ibSel===id){U.ibConv=r.conv;U.ibConv.ai&&(U.ibConv.ai=Object.assign({},U.ibConv.ai,{reply:''}));ibDrawPane()}toast('أُرسل الرد');ibPoll()}).catch(e=>toast(e.message)))}
 });
 document.addEventListener('change',e=>{const t=e.target;if(!t.dataset||U.page!=='inbox'||!U.ibSel)return;
- const id=U.ibSel;
- if(t.dataset.ibst)api('wa/inbox/update',{method:'POST',body:{id,status:t.value}}).then(r=>{if(U.ibSel===id)U.ibConv=r.conv;toast('تم تحديث الحالة');ibPoll()}).catch(er=>toast(er.message));
- if(t.dataset.ibnote&&U.ibConv&&t.value!==(U.ibConv.note||''))api('wa/inbox/update',{method:'POST',body:{id,note:t.value}}).then(r=>{if(U.ibSel===id)U.ibConv.note=r.conv.note;toast('حُفظت الملاحظة')}).catch(er=>toast(er.message));
+ if(t.dataset.ibst)ibUpd({status:t.value},'تم تحديث الحالة');
+ if(t.dataset.ibas)ibUpd({assign:t.value},t.value?'أُسندت المحادثة':'أُلغي الإسناد');
+ if(t.dataset.ibcat)ibUpd({category:t.value},t.value?'صُحّح التصنيف':'رجع التصنيف تلقائياً');
+ if(t.dataset.ibnote&&U.ibConv&&t.value!==(U.ibConv.note||'')){const id=U.ibSel;api('wa/inbox/update',{method:'POST',body:{id,note:t.value}}).then(r=>{if(U.ibSel===id)U.ibConv.note=r.conv.note;toast('حُفظت الملاحظة')}).catch(er=>toast(er.message))}
 });
 
 /* ---------- shell + router ---------- */

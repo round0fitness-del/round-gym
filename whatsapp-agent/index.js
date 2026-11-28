@@ -67,11 +67,14 @@ function record(jid, f, text, meta) {
   const c = convOf(jid, meta);
   const m = { t: Date.now(), f, x: String(text).slice(0, 2000) };
   if (meta && meta.by) m.by = String(meta.by).slice(0, 60);
+  if (meta && meta.k) m.k = meta.k;          // bot message that is not a real answer: menu, hint, handoff, err, remind
+  if (meta && meta.md) m.md = meta.md;        // attached picture, voice note, video or file
   c.msgs.push(m);
   if (c.msgs.length > 300) { c.msgs = c.msgs.slice(-300); c.aiN = Math.min(c.aiN, c.msgs.length); }
   c.at = m.t;
   if (f === 'c' && c.status === 'done') { c.status = 'new'; c.touched = false; }
   saveI();
+  if (f === 'c') complaintNow(c, m);
   ccForward({ jid, number: c.phone || '', name: c.name || '', direction: f === 'c' ? 'in' : 'out', by: m.by || (f === 'bot' ? 'الرد الآلي' : ''), body: m.x, at: new Date(m.t).toISOString() });
 }
 
@@ -113,6 +116,165 @@ setInterval(() => {
   const all = Object.values(I.convs).sort((a, b) => b.at - a.at);
   all.slice(3000).forEach(c => delete I.convs[c.jid]);
   saveI();
+}, 864e5).unref();
+
+/* ---------------- working hours, waiting time and alerts ---------------- */
+const OPEN_H = +process.env.OPEN_HOUR || 14, CLOSE_H = +process.env.CLOSE_HOUR || 23;   // club hours, KSA
+const NOREPLY_MIN = +process.env.INBOX_NOREPLY_MIN || 15, ESCALATE_MIN = +process.env.INBOX_ESCALATE_MIN || 60;
+const KSA = 3 * 3600e3;
+// milliseconds between a and b that fall inside club hours (so a message sent at night is counted from opening time)
+function workMs(a, b) {
+  if (!(b > a)) return 0;
+  let tot = 0, d = Math.floor((a + KSA) / 864e5) * 864e5 - KSA;
+  for (let i = 0; i < 40 && d < b; i++, d += 864e5) {
+    const s = Math.max(a, d + OPEN_H * 3600e3), e = Math.min(b, d + CLOSE_H * 3600e3);
+    if (e > s) tot += e - s;
+  }
+  return tot;
+}
+const inHours = t => { const h = new Date(t + KSA).getUTCHours(); return h >= OPEN_H && h < CLOSE_H; };
+const GREET_RE = /^(هلا|اهلا|أهلا|أهلاً|اهلاً|السلام|سلام|مرحبا|مرحباً|هاي|hi|hello|hey|مساء|صباح)/i;
+const THANKS_RE = /^(شكرا|شكراً|تسلم|تسلمين|تسلمون|مشكور|مشكورة|يعطيك العافية|الله يعطيك العافية|تمام|طيب|اوكي|أوكي|ok|okay|خلاص|ابشر|أبشر|[👍🌹❤️🙏🌷😍♥️\s])+[\s!.]*$/i;
+// when the customer's latest unanswered message arrived (0 = nothing waiting for a reply)
+function waitingSince(c) {
+  if (c.status === 'done') return 0;
+  const M = c.msgs; let lc = -1;
+  for (let i = M.length - 1; i >= 0; i--) if (M[i].f === 'c') { lc = i; break; }
+  if (lc < 0) return 0;
+  let s = lc; while (s > 0 && M[s - 1].f === 'c') s--;
+  for (let j = lc + 1; j < M.length; j++) {
+    const m = M[j];
+    if (m.f === 'staff' || (m.f === 'bot' && !m.k)) return 0;
+    if (m.f === 'bot' && m.k === 'menu' && M.slice(s, lc + 1).every(x => GREET_RE.test(x.x) && x.x.length < 40)) return 0;
+  }
+  if (M.slice(s, lc + 1).every(x => THANKS_RE.test(x.x))) return 0;
+  return M[s].t;
+}
+async function alertGym(to, title, body, tag) {
+  try { await gym('notify', { to, title: String(title).slice(0, 80), body: String(body).slice(0, 180), url: '/app#inbox', tag }); } catch (e) { console.error('notify', e.message); }
+}
+const cname = c => c.name || c.phone || 'عميل';
+const COMPLAINT_RE = /شكو|زعلان|زعلانه|سيء|سيئ|مشكل|ما أحد يرد|ما احد يرد|محد يرد|ما ترد|ما تردون|تأخرتو|استرجاع|استرداد|فلوسي|مو راضي|مو راضية|غير راضي|حرام عليكم|إزعاج|ازعاج|نصب|أسوأ|اسوأ/;
+function complaintNow(c, m) {
+  if (!COMPLAINT_RE.test(m.x) || (c.cAlertAt && Date.now() - c.cAlertAt < 6 * 3600e3)) return;
+  c.cAlertAt = Date.now(); saveI();
+  alertGym(c.as ? { user: c.as.id, office: true } : 'office', '⚠️ شكوى في واتساب', cname(c) + ': ' + m.x, 'wa-c-' + c.jid);
+}
+function urgentAfterAnalysis(c) {
+  const a = c.ai; if (!a || !a.open || !(a.category === 'شكوى' || a.urgency === 'عاجل')) return;
+  if (c.cAlertAt && Date.now() - c.cAlertAt < 6 * 3600e3) return;
+  c.cAlertAt = Date.now(); saveI();
+  alertGym(c.as ? { user: c.as.id, office: true } : 'office', a.category === 'شكوى' ? '⚠️ شكوى في واتساب' : '⚠️ محادثة عاجلة في واتساب', cname(c) + ': ' + (a.summary || ''), 'wa-c-' + c.jid);
+}
+// customers waiting too long for a reply: notify after NOREPLY_MIN minutes of club hours, then the managers after ESCALATE_MIN
+function noReplyTick() {
+  const now = Date.now();
+  if (!inHours(now)) return;
+  Object.values(I.convs).forEach(c => {
+    const w = waitingSince(c); if (!w || now - w > 3 * 864e5) return;
+    const mins = workMs(w, now) / 60e3;
+    if (mins >= NOREPLY_MIN && c.nrFor !== w) {
+      c.nrFor = w; saveI();
+      alertGym(c.as ? { user: c.as.id } : 'office', 'محادثة تنتظر رد', cname(c) + ' تنتظر من ' + Math.round(mins) + ' دقيقة' + (c.as ? ' · مسندة لك' : ''), 'wa-nr-' + c.jid);
+    }
+    if (mins >= ESCALATE_MIN && c.escFor !== w) {
+      c.escFor = w; saveI();
+      alertGym('managers', 'محادثة بلا رد منذ ساعة', cname(c) + (c.as ? ' · مسندة إلى ' + c.as.name : ' · غير مسندة'), 'wa-esc-' + c.jid);
+    }
+  });
+}
+setInterval(() => noReplyTick(), 60e3).unref();
+
+/* ---------------- reports (per period and per staff member) ---------------- */
+function inboxReport(days) {
+  const now = Date.now();
+  const from = days <= 1 ? Math.floor((now + KSA) / 864e5) * 864e5 - KSA : now - days * 864e5;
+  const cats = {}, staff = {}, statuses = { new: 0, open: 0, done: 0 }, daily = {};
+  let total = 0, fresh = 0, complaints = 0, rated = 0, rsum = 0, waiting = 0, missed = 0;
+  const sales = [];
+  const st = n => staff[n] = staff[n] || { name: n, replies: 0, convs: 0, ms: [], rsum: 0, rated: 0 };
+  Object.values(I.convs).forEach(c => {
+    const M = c.msgs;
+    if (!M.some(m => m.f === 'c' && m.t >= from)) return;
+    total++;
+    if (M[0] && M[0].t >= from) fresh++;
+    statuses[c.status] = (statuses[c.status] || 0) + 1;
+    if (c.ai) { cats[c.ai.category] = (cats[c.ai.category] || 0) + 1; rated++; rsum += c.ai.rating; if (c.ai.category === 'شكوى') complaints++; if ((c.ai.sales === 'عالية' || c.ai.sales === 'متوسطة') && c.status !== 'done') sales.push(c.jid); }
+    if (waitingSince(c)) waiting++;
+    const seen = new Set();
+    M.forEach(m => { if (m.f === 'c' && m.t >= from) { const d = new Date(m.t + KSA).toISOString().slice(0, 10); daily[d] = daily[d] || new Set(); daily[d].add(c.jid); } });
+    for (let i = 0; i < M.length; i++) {
+      if (M[i].f !== 'c' || M[i].t < from || (i > 0 && M[i - 1].f === 'c')) continue;   // start of a customer turn
+      let j = i + 1; while (j < M.length && !(M[j].f === 'staff' || (M[j].f === 'bot' && !M[j].k))) j++;
+      if (j >= M.length) { if (!THANKS_RE.test(M[i].x)) missed++; continue; }
+      const who = M[j].f === 'bot' ? 'الرد الآلي' : (M[j].by || 'من جوال النادي');
+      st(who).ms.push(workMs(M[i].t, M[j].t));
+    }
+    M.forEach(m => { if (m.t < from || !(m.f === 'staff' || (m.f === 'bot' && !m.k))) return; const who = m.f === 'bot' ? 'الرد الآلي' : (m.by || 'من جوال النادي'); st(who).replies++; seen.add(who); });
+    seen.forEach(n => { const x = st(n); x.convs++; if (c.ai) { x.rated++; x.rsum += c.ai.rating; } });
+  });
+  const med = a => { if (!a.length) return null; const b = a.slice().sort((x, y) => x - y); return Math.round(b[Math.floor(b.length / 2)] / 60e3); };
+  return {
+    from, days, total, fresh, complaints, waiting, missed, statuses, cats,
+    avgRating: rated ? +(rsum / rated).toFixed(1) : null, sales,
+    daily: Object.keys(daily).sort().map(d => ({ d, n: daily[d].size })),
+    staff: Object.values(staff).map(x => ({ name: x.name, replies: x.replies, convs: x.convs, answered: x.ms.length, avgMin: x.ms.length ? Math.round(x.ms.reduce((a, b) => a + b, 0) / x.ms.length / 60e3) : null, medMin: med(x.ms), rating: x.rated ? +(x.rsum / x.rated).toFixed(1) : null }))
+      .sort((a, b) => b.replies - a.replies)
+  };
+}
+// short summary for the managers every evening after closing
+function dailySummaryTick() {
+  const now = Date.now(), d = new Date(now + KSA), day = d.toISOString().slice(0, 10);
+  if (d.getUTCHours() !== CLOSE_H || d.getUTCMinutes() < 10 || I.sumDay === day) return;
+  I.sumDay = day; saveI();
+  const r = inboxReport(1);
+  if (!r.total) return;
+  alertGym('managers', 'ملخص واتساب اليوم', r.total + ' محادثة · ' + r.fresh + ' رقم جديد · ' + r.complaints + ' شكوى · ' + r.waiting + ' بلا رد' + (r.avgRating ? ' · تقييم الخدمة ' + r.avgRating + '/5' : ''), 'wa-sum');
+}
+setInterval(() => dailySummaryTick(), 5 * 60e3).unref();
+
+/* ---------------- saved replies ---------------- */
+if (!Array.isArray(I.tpl)) {
+  I.tpl = [
+    ['ترحيب', 'هلا وغلا {الاسم} 🌷 كيف نقدر نخدمك؟'],
+    ['التدريب الشخصي', 'التدريب الشخصي عندنا مصمم على هدفك ومستواك 💪 وش هدفك الحين (نزول وزن، شد، لياقة)؟ ونرتب لك أنسب باقة وموعد.'],
+    ['برامج الأطفال', 'عندنا للأطفال جمباز ولياقة وكاراتيه وتايكوندو وكيك بوكسينغ. كم عمر الطفل ووش يحب أكثر؟ ونرسل لك التفاصيل والمواعيد.'],
+    ['أوقات الدوام', 'دوامنا يومياً من ٢ الظهر إلى ١١ بالليل، ونستقبل رسائلكم على الواتساب في أي وقت 🌷'],
+    ['التجديد', 'يسعدنا استمرارك معنا 💪 تقدر تجدد من الاستقبال، أو قول لنا الباقة اللي تناسبك ونجهزها لك.'],
+    ['اعتذار', 'نعتذر جداً عن اللي صار ونقدّر تواصلك معنا. بنتابع الموضوع بنفسنا ونرجع لك اليوم إن شاء الله 🌷'],
+    ['شكر', 'العفو، نورتنا 🌷 إذا احتجت أي شي حنا موجودين.']
+  ].map(([title, text], i) => ({ id: 't' + i, title, text }));
+  saveI();
+}
+
+/* ---------------- pictures, voice notes, videos and files ---------------- */
+const MEDIA = path.join(DATA, 'media');
+fs.mkdirSync(MEDIA, { recursive: true });
+const MEDIA_MAX = 10e6;
+function mediaNode(m) {
+  const x = (m.ephemeralMessage || m.viewOnceMessage || m.viewOnceMessageV2 || {}).message || m;
+  const T = [['imageMessage', 'image'], ['audioMessage', 'audio'], ['videoMessage', 'video'], ['documentMessage', 'doc'], ['stickerMessage', 'sticker']];
+  for (const [k, type] of T) if (x[k]) return { type, node: x[k] };
+  const dc = x.documentWithCaptionMessage && x.documentWithCaptionMessage.message && x.documentWithCaptionMessage.message.documentMessage;
+  return dc ? { type: 'doc', node: dc } : null;
+}
+// returns the media record to attach to the message now; the file itself is saved in the background
+function grabMedia(msg) {
+  const mo = mediaNode(msg.message || {}); if (!mo) return null;
+  const fl = mo.node.fileLength, size = typeof fl === 'number' ? fl : fl && fl.low != null ? (fl.low >>> 0) + (fl.high >>> 0) * 4294967296 : (+fl || 0);
+  const md = { type: mo.type, mime: String(mo.node.mimetype || '').split(';')[0].slice(0, 60) };
+  if (mo.node.fileName) md.name = String(mo.node.fileName).slice(0, 80);
+  if (mo.node.seconds) md.sec = +mo.node.seconds || 0;
+  if (size > MEDIA_MAX) { md.big = 1; return md; }
+  md.id = crypto.randomBytes(8).toString('hex');
+  Promise.resolve().then(() => B.downloadMediaMessage(msg, 'buffer', {}, { logger: silent, reuploadRequest: sock && sock.updateMediaMessage }))
+    .then(buf => { if (!buf || buf.length > MEDIA_MAX) { md.err = 1; } else { fs.writeFileSync(path.join(MEDIA, md.id), buf); md.ok = 1; } saveI(); })
+    .catch(e => { md.err = 1; saveI(); console.error('media', e.message); });
+  return md;
+}
+setInterval(() => {
+  const old = Date.now() - 60 * 864e5;
+  try { fs.readdirSync(MEDIA).forEach(f => { const p = path.join(MEDIA, f); if (fs.statSync(p).mtimeMs < old) fs.unlinkSync(p); }); } catch (e) { }
 }, 864e5).unref();
 
 /* ---------------- gym system ---------------- */
@@ -238,7 +400,9 @@ const RULE_REPLY = { 'شكوى': 'أهلاً فيك، نعتذر جداً عن �
 function rulesAnalyze(c) {
   const M = c.msgs.slice(-80), cust = M.filter(m => m.f === 'c').map(m => m.x).join(' '), club = M.filter(m => m.f !== 'c').map(m => m.x).join(' ');
   const category = (KW.find(k => k[1].test(cust)) || ['أخرى'])[0];
-  const last = M[M.length - 1] || {}, unanswered = last.f === 'c' || (last.f === 'bot' && /رقم النادي|خلل|الفريق|أحولك|بحوّلك|بنحولك|موظف/.test(last.x || '')), clubN = M.filter(m => m.f !== 'c').length;
+  // bot messages that are not real answers (menu, hints, handoff, errors, reminders) do not count as a reply
+  const real = M.filter(m => !(m.f === 'bot' && m.k)), last = real[real.length - 1] || {};
+  const unanswered = c.status !== 'done' && (last.f === 'c' || (last.f === 'bot' && /رقم النادي|خلل|الفريق|أحولك|بحوّلك|بنحولك|موظف/.test(last.x || ''))) && !THANKS_RE.test(last.x || ''), clubN = real.filter(m => m.f !== 'c').length;
   const angry = /زعل|سيء|سيئ|غلط|مو راضي|ما رد|حرام عليكم/.test(cust);
   let rating = 3; const notes = [];
   // slow replies: customer message followed by the club's answer more than 30 minutes later
@@ -257,15 +421,27 @@ function rulesAnalyze(c) {
     urgency: category === 'شكوى' ? 'عاجل' : unanswered ? 'متوسط' : 'عادي', rating: Math.max(1, Math.min(5, rating)), notes: notes.slice(0, 3),
     summary: first.slice(0, 160),
     solution: category === 'شكوى' ? 'تواصل مع العميل اليوم، اعتذر، افهم المشكلة بالتفصيل وارفعها للإدارة مع موعد حل واضح.' : unanswered ? 'رد على العميل الآن، وأجب سؤاله مباشرة، ثم اقترح الخطوة التالية (حجز أو اشتراك أو تدريب شخصي).' : 'تابع مع العميل واقترح التدريب الشخصي أو الباقة المناسبة، وثبّت موعداً.',
-    reply: unanswered || category === 'شكوى' ? RULE_REPLY[category] : '', sales: /سعر|اشترك|شخصي|احجز|حجز|عرض/.test(cust) ? 'عالية' : 'متوسطة', open: unanswered || category === 'شكوى', by: 'rules'
+    reply: unanswered || category === 'شكوى' ? RULE_REPLY[category] : '', sales: category === 'شكوى' || category === 'تجديد أو تجميد' ? 'لا ينطبق' : /سعر|اشترك|شخصي|احجز|حجز|عرض/.test(cust) ? 'عالية' : 'متوسطة', open: unanswered || category === 'شكوى', by: 'rules'
   };
 }
 async function runAnalysis(c) {
   const n = c.msgs.length, ai = process.env.ANTHROPIC_API_KEY ? Object.assign(await analyzeConv(c), { by: 'claude' }) : rulesAnalyze(c);
+  if (c.cat) { ai.category = c.cat; ai.manualCat = true; }   // a category fixed by staff stays
   c.ai = ai; c.aiN = n; c.aiAt = Date.now(); delete c.aiFail;
   if (!c.touched) c.status = ai.open ? (c.status === 'open' ? 'open' : 'new') : 'done';
   saveI();
+  urgentAfterAnalysis(c);
+  autoLead(c).catch(e => console.error('lead', e.message));
   return c;
+}
+// numbers that ask about joining and are not members are added to the gym system's leads (once per conversation)
+const LEAD_CATS = ['استفسار اشتراك جديد', 'تدريب شخصي', 'برامج الأطفال', 'الأسعار والعروض', 'حجز'];
+async function autoLead(c) {
+  if (c.leadDone || !c.ai || LEAD_CATS.indexOf(c.ai.category) < 0 || c.ai.sales === 'منخفضة' || !/^05\d{8}$/.test(c.phone || '')) return;
+  const m = await gym('member', { phone: c.phone });
+  if (m && m.found) { c.leadDone = 'member'; saveI(); return; }
+  await gym('lead', { phone: c.phone, name: c.name || 'عميل واتساب', interest: c.ai.category, note: (c.ai.summary || '') + ' (أُضيف تلقائياً من محادثات واتساب)' });
+  c.leadDone = 'lead'; c.leadAt = Date.now(); saveI();
 }
 let analyzing = false;
 async function analyzeTick() {
@@ -406,16 +582,16 @@ function onMessage(msg) {
     // a reply typed by staff on the phone pauses the agent in this chat
     if (!sentByBot.has(msg.key.id) && textOf(msg)) { S.paused[jid] = Date.now() + PAUSE_H * 3600e3; save(); }
     const id = msg.key.id;
-    if (logText) setTimeout(() => { if (!sentByBot.has(id)) record(jid, 'staff', logText, { phone: intl0 ? localPhone(intl0) : '', by: 'من جوال النادي' }); }, 2500);
+    if (logText) setTimeout(() => { if (!sentByBot.has(id)) record(jid, 'staff', logText, { phone: intl0 ? localPhone(intl0) : '', by: 'من جوال النادي', md: grabMedia(msg) }); }, 2500);
     return;
   }
-  if (logText) record(jid, 'c', logText, { phone: intl0 ? localPhone(intl0) : '', name: msg.pushName || '' });
+  if (logText) record(jid, 'c', logText, { phone: intl0 ? localPhone(intl0) : '', name: msg.pushName || '', md: grabMedia(msg) });
   if (!S.enabled || (S.paused[jid] || 0) > Date.now()) return;
   const txt = textOf(msg).trim();
   if (!txt) {
     if (m.audioMessage || m.imageMessage || m.videoMessage || m.documentMessage || m.stickerMessage) {
       const chat = S.chats[jid] = S.chats[jid] || { h: [] };
-      if (!chat.mediaHint || Date.now() - chat.mediaHint > 6 * 3600e3) { chat.mediaHint = Date.now(); reply(jid, 'أهلاً بك 👋 أقدر أخدمك أسرع لو كتبت طلبك نصاً ✍️'); }
+      if (!chat.mediaHint || Date.now() - chat.mediaHint > 6 * 3600e3) { chat.mediaHint = Date.now(); reply(jid, 'أهلاً بك 👋 أقدر أخدمك أسرع لو كتبت طلبك نصاً ✍️', { f: 'bot', k: 'hint' }); }
     }
     return;
   }
@@ -448,7 +624,7 @@ async function flush(jid) {
     console.error('answer failed', e.message);
     logEv('خطأ في الرد: ' + e.message);
     const info = infoCache.v || {};
-    await reply(jid, 'عذراً، صار عندنا خلل بسيط في الرد الآلي 🙏 تقدر تتواصل معنا مباشرة على ' + (info.phone || 'رقم النادي'));
+    await reply(jid, 'عذراً، صار عندنا خلل بسيط في الرد الآلي 🙏 تقدر تتواصل معنا مباشرة على ' + (info.phone || 'رقم النادي'), { f: 'bot', k: 'err' });
   } finally { busy.delete(jid); try { await sock.sendPresenceUpdate('paused', jid); } catch (e) { } }
 }
 
@@ -502,14 +678,14 @@ async function menuReply(jid, ctx, text, cfg) {
   const items = (cfg.items || []).filter(x => x && x.title);
   const back = cfg.back ? '\n\n' + cfg.back : '';
   const t = toDigits(text).trim();
-  const sendMenu = async () => { chat.menuAt = Date.now(); chat.at = Date.now(); save(); await reply(jid, await fillPlaceholders(menuText(cfg))); };
+  const sendMenu = async () => { chat.menuAt = Date.now(); chat.at = Date.now(); save(); await reply(jid, await fillPlaceholders(menuText(cfg)), { f: 'bot', k: 'menu' }); };
   const n = /^\d{1,2}$/.test(t) ? +t : null;
   if (n === 0 || (n !== null && !items[n - 1])) return sendMenu();
   if (n !== null) {
     const it = items[n - 1];
     chat.menuAt = Date.now(); chat.at = Date.now(); save();
     if (it.type === 'staff') {
-      await reply(jid, await fillPlaceholders(it.reply || cfg.handoff || 'تم تحويلك لإحدى موظفاتنا وسيتم الرد عليك قريباً 🌷'));
+      await reply(jid, await fillPlaceholders(it.reply || cfg.handoff || 'تم تحويلك لإحدى موظفاتنا وسيتم الرد عليك قريباً 🌷'), { f: 'bot', k: 'handoff' });
       S.paused[jid] = Date.now() + PAUSE_H * 3600e3; save();
       const c = I.convs[jid]; if (c) { c.status = 'open'; c.touched = false; saveI(); }
       logEv('طلب التحدث مع موظفة: ' + (ctx.phone || ctx.pushName || jid));
@@ -521,7 +697,7 @@ async function menuReply(jid, ctx, text, cfg) {
   const greet = /^(هلا|اهلا|أهلا|أهلاً|اهلاً|السلام|سلام|مرحبا|مرحباً|هاي|hi|hello|hey|القائمة|قائمة|menu|start)/i.test(t);
   if (greet || !chat.menuAt || Date.now() - chat.menuAt > 6 * 3600e3) return sendMenu();
   // free text after the menu: remind once in a while, otherwise stay quiet so staff can answer
-  if (cfg.fallback && (!chat.hintAt || Date.now() - chat.hintAt > 30 * 60e3)) { chat.hintAt = Date.now(); save(); await reply(jid, cfg.fallback); }
+  if (cfg.fallback && (!chat.hintAt || Date.now() - chat.hintAt > 30 * 60e3)) { chat.hintAt = Date.now(); save(); await reply(jid, cfg.fallback, { f: 'bot', k: 'hint' }); }
 }
 
 // rec: false = not logged in the inbox (system messages such as app login details); {f:'staff', by} = sent by a staff member from the gym system
@@ -559,7 +735,7 @@ async function remindTick() {
         const when = days <= 0 ? 'ينتهي اليوم' : days === 1 ? 'ينتهي بكرة' : 'ينتهي بعد ' + days + ' أيام';
         const first = String(x.name || '').split(' ')[0];
         const msg = `هلا ${first} 👋\nحبينا نذكّرك إن اشتراكك (${x.plan}) في ${info.gym} ${when} (${x.end}).\nتقدر تجدد من الاستقبال، ولو حاب تعرف الباقات أو تضيف تدريب شخصي يساعدك توصل لهدفك أسرع، رد علينا هنا 💪`;
-        await reply(jid, msg);
+        await reply(jid, msg, { f: 'bot', k: 'remind' });
         const chat = S.chats[ok.jid || jid] = S.chats[ok.jid || jid] || { h: [] };
         chat.h.push({ r: 'assistant', c: msg }); chat.at = Date.now();
         S.reminded[k] = Date.now(); n++; save();
@@ -656,9 +832,22 @@ async function botRoute(req, res, u) {
     const L = Object.values(I.convs).sort((a, b) => b.at - a.at).slice(0, 1000).map(c => {
       const last = c.msgs[c.msgs.length - 1] || {};
       return { id: c.jid, name: c.name, phone: c.phone, at: c.at, status: c.status, n: c.msgs.length, last: { f: last.f, x: String(last.x || '').slice(0, 140) },
+        as: c.as || null, wait: waitingSince(c), lead: c.leadDone || '',
         pending: c.msgs.length > (c.aiN || 0), ai: c.ai ? { category: c.ai.category, rating: c.ai.rating, urgency: c.ai.urgency, sentiment: c.ai.sentiment, summary: c.ai.summary, sales: c.ai.sales } : null };
     });
     return jsonOut(res, 200, { convs: L, ai: !!process.env.ANTHROPIC_API_KEY, quiet: QUIET_MIN, connected: status === 'connected' });
+  }
+  if (r === 'inbox/report' && req.method === 'POST') return jsonOut(res, 200, inboxReport([1, 7, 30].indexOf(+b.days) >= 0 ? +b.days : 7));
+  if (r === 'inbox/tpl') return jsonOut(res, 200, { tpl: I.tpl || [] });
+  if (r === 'inbox/tpl/save' && req.method === 'POST') {
+    const L = (Array.isArray(b.tpl) ? b.tpl : []).slice(0, 60).map(x => ({ id: String(x.id || crypto.randomBytes(4).toString('hex')).slice(0, 20), title: String(x.title || '').trim().slice(0, 40), text: String(x.text || '').trim().slice(0, 1500) })).filter(x => x.title && x.text);
+    I.tpl = L; saveI(); return jsonOut(res, 200, { tpl: L });
+  }
+  if (r === 'inbox/byphone' && req.method === 'POST') {
+    const k = String(b.phone || '').replace(/\D/g, '').slice(-9);
+    const c = k.length === 9 && Object.values(I.convs).filter(x => String(x.phone || '').replace(/\D/g, '').slice(-9) === k).sort((a, b) => b.at - a.at)[0];
+    if (!c) return jsonOut(res, 200, { conv: null });
+    return jsonOut(res, 200, { conv: { id: c.jid, at: c.at, status: c.status, n: c.msgs.length, ai: c.ai ? { category: c.ai.category, rating: c.ai.rating, summary: c.ai.summary } : null, as: c.as || null, msgs: c.msgs.slice(-25).map(m => ({ t: m.t, f: m.f, x: m.x, by: m.by })) } });
   }
   if (r.startsWith('inbox/') && req.method === 'POST') {
     const c = I.convs[String(b.id || '')];
@@ -667,7 +856,18 @@ async function botRoute(req, res, u) {
     if (r === 'inbox/update') {
       if (['new', 'open', 'done'].indexOf(b.status) >= 0) { c.status = b.status; c.touched = true; }
       if (typeof b.note === 'string') c.note = b.note.slice(0, 2000);
+      if (b.assign !== undefined) c.as = b.assign && b.assign.id ? { id: String(b.assign.id).slice(0, 40), name: String(b.assign.name || '').slice(0, 60) } : null;
+      if (b.category !== undefined) {
+        if (CATS.indexOf(b.category) >= 0) { c.cat = b.category; if (c.ai) { c.ai.category = b.category; c.ai.manualCat = true; } }
+        else { delete c.cat; if (c.ai) delete c.ai.manualCat; }
+      }
       saveI(); return jsonOut(res, 200, { conv: c });
+    }
+    if (r === 'inbox/media') {
+      const m = c.msgs.find(x => x.md && x.md.id === String(b.mid || ''));
+      if (!m || !/^[a-f0-9]{16}$/.test(m.md.id)) return jsonOut(res, 404, { error: 'الملف غير موجود' });
+      let buf; try { buf = fs.readFileSync(path.join(MEDIA, m.md.id)); } catch (e) { return jsonOut(res, 404, { error: m.md.err ? 'تعذّر تنزيل الملف من واتساب' : 'الملف لم يُحفظ أو حُذف (يُحفظ 60 يوماً)' }); }
+      return jsonOut(res, 200, { mime: m.md.mime || 'application/octet-stream', name: m.md.name || '', data: buf.toString('base64') });
     }
     if (r === 'inbox/analyze') {
       if (!c.msgs.length) return jsonOut(res, 400, { error: 'لا توجد رسائل' });
@@ -679,6 +879,7 @@ async function botRoute(req, res, u) {
       if (!text) return jsonOut(res, 400, { error: 'اكتب نص الرد' });
       if (!sock || status !== 'connected') return jsonOut(res, 409, { error: 'رقم النادي غير متصل الآن' });
       try { await reply(c.jid, text, { f: 'staff', by: String(b.by || 'موظف') }); } catch (e) { return jsonOut(res, 502, { error: 'تعذّر الإرسال: ' + e.message }); }
+      if (!c.as && b.uid) c.as = { id: String(b.uid).slice(0, 40), name: String(b.by || '').slice(0, 60) };
       S.paused[c.jid] = Date.now() + PAUSE_H * 3600e3; save();
       if (c.status === 'new') c.status = 'open';
       saveI(); return jsonOut(res, 200, { conv: c });

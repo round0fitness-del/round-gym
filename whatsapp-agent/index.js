@@ -640,6 +640,10 @@ function onMessage(msg, live) {
     if (logText) setTimeout(() => { if (!sentByBot.has(id)) record(jid, 'staff', logText, { phone: intl0 ? localPhone(intl0) : '', by: 'من جوال النادي', md: grabMedia(msg), id, t }); }, 2500);
     return;
   }
+  // the message reached the club number but not this linked device: ask the club phone to resend its content
+  if (enc && live && sock && typeof sock.requestPlaceholderResend === 'function') {
+    Promise.resolve().then(() => sock.requestPlaceholderResend(msg.key)).then(r => console.log('resend asked', r ? 'ok' : '-')).catch(e => console.log('resend failed', String(e && e.message || e).slice(0, 80)));
+  }
   if (logText || enc) record(jid, 'c', logText || '[رسالة لم تُقرأ بعد: تظهر هنا تلقائياً أول ما تكتمل، أو افتحها من جوال النادي]', { phone: intl0 ? localPhone(intl0) : '', name: msg.pushName || '', md: logText ? grabMedia(msg) : null, id: msg.key.id, t, enc });
   if (!live) return;
   if (!S.enabled || (S.paused[jid] || 0) > Date.now()) return;

@@ -5,8 +5,8 @@
   "main": "index.js",
   "private": true,
   "scripts": { "start": "node index.js" },
-  "engines": { "node": ">=20" },
+  "engines": { "node": ">=22" },
   "dependencies": {
-    "@whiskeysockets/baileys": "^6.7.19"
+    "@whiskeysockets/baileys": "7.0.0-rc13"
   }
 }

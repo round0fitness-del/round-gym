@@ -17,9 +17,21 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const B = require('@whiskeysockets/baileys');
-const makeWASocket = B.default || B.makeWASocket;
-const { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, Browsers } = B;
+// WhatsApp library (version 7 handles WhatsApp's hidden ids (LID) and asks the phone to resend messages that arrive empty).
+// Loaded with import() so it works whether the installed version is CommonJS (6.x) or ES module (7.x).
+let B = null, makeWASocket, useMultiFileAuthState, DisconnectReason = {}, fetchLatestBaileysVersion, Browsers;
+async function loadBaileys() {
+  if (B) return;
+  const mod = await import('@whiskeysockets/baileys');
+  const pick = k => mod[k] !== undefined ? mod[k] : mod.default && mod.default[k];
+  const d = mod.default;
+  makeWASocket = typeof d === 'function' ? d : (d && typeof d.default === 'function') ? d.default : pick('makeWASocket');
+  useMultiFileAuthState = pick('useMultiFileAuthState'); DisconnectReason = pick('DisconnectReason') || {};
+  fetchLatestBaileysVersion = pick('fetchLatestBaileysVersion'); Browsers = pick('Browsers');
+  B = { downloadMediaMessage: pick('downloadMediaMessage') };
+  let v = ''; try { v = require('@whiskeysockets/baileys/package.json').version; } catch (e) { }
+  console.log('WhatsApp library', v || '?');
+}
 
 const PORT = +process.env.PORT || 3000;
 const DATA = process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || path.join(__dirname, 'data');
@@ -556,6 +568,7 @@ const busy = new Set();
 const rate = new Map();
 
 async function start() {
+  await loadBaileys();
   const { state, saveCreds } = await useMultiFileAuthState(AUTH);
   let version;
   try { version = (await fetchLatestBaileysVersion()).version; } catch (e) { }
@@ -613,6 +626,12 @@ function onMessage(msg, live) {
       String((msg.messageStubParameters || [])[0] || '').slice(0, 60), 'keys:' + Object.keys(m).slice(0, 3).join(','));
   }
   if (intl0 && /@lid$/.test(jid)) linkAlias(jid, intl0 + '@s.whatsapp.net');
+  else if (!intl0 && /@lid$/.test(jid) && !I.alias[jid]) {
+    try {
+      const lm = sock && sock.signalRepository && sock.signalRepository.lidMapping;
+      if (lm && lm.getPNForLID) Promise.resolve(lm.getPNForLID(jid)).then(pn => { const d = String(pn || '').split('@')[0].split(':')[0]; if (/^\d{9,15}$/.test(d)) { linkAlias(jid, d + '@s.whatsapp.net'); const c = I.convs[canon(jid)]; if (c && !c.phone) { c.phone = localPhone(d); saveI(); } } }).catch(() => { });
+    } catch (e) { }
+  }
   if (msg.key.fromMe) {
     if (!live) { if (logText) record(jid, 'staff', logText, { phone: intl0 ? localPhone(intl0) : '', by: 'من جوال النادي', id: msg.key.id, t }); return; }
     // a reply typed by staff on the phone pauses the agent in this chat

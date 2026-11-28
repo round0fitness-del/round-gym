@@ -900,7 +900,8 @@ async function api(req, res, route) {
   }
   if (route.startsWith('wa/')) {
     const r = route.slice(3);
-    need(r === 'send' || r === 'status' ? OFFICE : ['manager']);
+    const IB = ['inbox', 'inbox/c', 'inbox/update', 'inbox/analyze', 'inbox/send'];
+    need(r === 'send' || r === 'status' ? OFFICE : IB.indexOf(r) >= 0 ? ['manager', 'reception'] : ['manager']);
     const key = String(process.env.BOT_KEY || '');
     if (key.length < 16) throw httpErr(409, 'ربط الواتساب غير مفعّل في الاستضافة (BOT_KEY)');
     const b = method === 'POST' ? await readBody(req, 400000) : null;
@@ -908,12 +909,18 @@ async function api(req, res, route) {
       const L = (Array.isArray(b && b.messages) ? b.messages : [b || {}]).slice(0, 1000);
       if (!L.length) throw httpErr(400, 'لا توجد رسائل');
       audit(p, 'إرسال رسائل واتساب من رقم النادي', L.length + ' رسالة' + (b && b.purpose ? ' · ' + String(b.purpose).slice(0, 60) : ''), 'wa');
+    } else if (r === 'inbox/send') {
+      if (!b || !String(b.text || '').trim()) throw httpErr(400, 'اكتب نص الرد');
+      b.by = p.name;
+      audit(p, 'رد على عميل من صفحة محادثات واتساب', String(b.text).trim().slice(0, 100), 'wa', String(b.id || '').slice(0, 60)); persist();
+    } else if (r === 'inbox/update' && b && b.status) {
+      audit(p, 'تغيير حالة محادثة واتساب', ({ new: 'تحتاج رد', open: 'قيد المتابعة', done: 'تم الحل' })[b.status] || '', 'wa', String(b.id || '').slice(0, 60)); persist();
     } else if (['pair', 'toggle', 'logout'].indexOf(r) >= 0) audit(p, { pair: 'طلب رمز ربط واتساب النادي', toggle: 'تشغيل/إيقاف الرد الآلي في الواتساب', logout: 'فصل رقم واتساب النادي' }[r], '', 'wa');
-    else if (['status', 'sent'].indexOf(r) < 0) throw httpErr(404, 'غير موجود');
+    else if (['status', 'sent'].concat(IB).indexOf(r) < 0) throw httpErr(404, 'غير موجود');
     const base = String(process.env.WA_URL || 'http://whatsapp-agent.railway.internal:8080').replace(/\/$/, '');
     let out, code = 502;
     try {
-      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 15000);
+      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), r === 'inbox/analyze' ? 60000 : 15000);
       const rr = await fetch(base + '/bot/' + r, { method: b ? 'POST' : 'GET', headers: { 'x-bot-key': key, 'content-type': 'application/json' }, body: b ? JSON.stringify(b) : undefined, signal: ctl.signal });
       clearTimeout(tm); code = rr.status; out = await rr.json().catch(() => ({}));
     } catch (e) { throw httpErr(503, 'خدمة الواتساب لا تستجيب الآن. حاول بعد دقيقة'); }

@@ -47,6 +47,50 @@ setInterval(() => {
   save();
 }, 864e5).unref();
 
+/* ---------------- conversations inbox: every chat is logged by the system, then classified and rated ---------------- */
+const INBOX_F = path.join(DATA, 'inbox.json');
+const QUIET_MIN = +process.env.INBOX_QUIET_MIN || 10;   // analyse a chat once it has been quiet this many minutes
+const CATS = ['استفسار اشتراك جديد', 'تدريب شخصي', 'برامج الأطفال', 'تجديد أو تجميد', 'الأسعار والعروض', 'المواعيد والجدول', 'حجز', 'شكوى', 'أخرى'];
+let I = { convs: {} };
+try { I = Object.assign(I, JSON.parse(fs.readFileSync(INBOX_F, 'utf8'))); } catch (e) { }
+let saveIT = null;
+const saveI = () => { if (saveIT) return; saveIT = setTimeout(() => { saveIT = null; const t = INBOX_F + '.tmp'; fs.writeFileSync(t, JSON.stringify(I)); fs.renameSync(t, INBOX_F); }, 1500); };
+function convOf(jid, meta) {
+  let c = I.convs[jid];
+  if (!c) c = I.convs[jid] = { jid, phone: '', name: '', msgs: [], at: 0, status: 'new', note: '', ai: null, aiN: 0 };
+  if (meta && meta.phone && !c.phone) c.phone = meta.phone;
+  if (meta && meta.name && !c.name) c.name = String(meta.name).slice(0, 60);
+  return c;
+}
+function record(jid, f, text, meta) {
+  if (!jid || !text) return;
+  const c = convOf(jid, meta);
+  const m = { t: Date.now(), f, x: String(text).slice(0, 2000) };
+  if (meta && meta.by) m.by = String(meta.by).slice(0, 60);
+  c.msgs.push(m);
+  if (c.msgs.length > 300) { c.msgs = c.msgs.slice(-300); c.aiN = Math.min(c.aiN, c.msgs.length); }
+  c.at = m.t;
+  if (f === 'c' && c.status === 'done') { c.status = 'new'; c.touched = false; }
+  saveI();
+}
+// first run: bring in the recent chats the agent already remembers
+if (!I.seeded) {
+  Object.keys(S.chats || {}).forEach(j => {
+    const ch = S.chats[j]; if (!ch || !Array.isArray(ch.h) || !ch.h.length || I.convs[j]) return;
+    const c = convOf(j, { phone: /@s\.whatsapp\.net$/.test(j) ? localPhone(j.split('@')[0]) : '' });
+    ch.h.forEach(x => { if (typeof x.c === 'string' && x.c.trim()) c.msgs.push({ t: ch.at || Date.now(), f: x.r === 'user' ? 'c' : 'bot', x: x.c.slice(0, 2000) }); });
+    c.at = ch.at || Date.now();
+  });
+  I.seeded = true; saveI();
+}
+setInterval(() => {
+  const old = Date.now() - 90 * 864e5;
+  Object.keys(I.convs).forEach(j => { if ((I.convs[j].at || 0) < old) delete I.convs[j]; });
+  const all = Object.values(I.convs).sort((a, b) => b.at - a.at);
+  all.slice(3000).forEach(c => delete I.convs[c.jid]);
+  saveI();
+}, 864e5).unref();
+
 /* ---------------- gym system ---------------- */
 async function gym(route, body) {
   const r = await fetch(GYM + '/api/bot/' + route, {
@@ -122,6 +166,99 @@ async function claude(system, messages) {
   if (!r.ok) throw new Error('Claude API: ' + ((j.error && j.error.message) || r.status));
   return j;
 }
+
+/* ---------------- automatic classification, rating and suggested solution ---------------- */
+const pickOne = (v, L, d) => L.indexOf(v) >= 0 ? v : d;
+async function analyzeConv(c) {
+  let info = {}; try { info = await gymInfo(); } catch (e) { }
+  const who = { c: 'العميل', bot: 'الرد الآلي', staff: 'موظف النادي' };
+  const tr = c.msgs.slice(-80).map(m => '[' + new Date(m.t + 3 * 3600e3).toISOString().slice(5, 16).replace('T', ' ') + '] ' + (who[m.f] || m.f) + ': ' + m.x).join('\n').slice(-14000);
+  const system = `أنت مشرف جودة خدمة العملاء في نادي «${info.gym || 'جولة اللياقة'}» (نادٍ نسائي وللأطفال في المدينة المنورة). تحلل محادثات واتساب بين النادي (الرد الآلي أو الموظفين) والعملاء.
+الآن في السعودية: ${ksaNow()}.
+بيانات النادي: ${JSON.stringify({ phone: info.phone, hours: info.hours, programs: info.programs, offers: info.offers, membershipPlans: info.plans, personalTrainingPlans: info.ptPlans, classes: (info.classes || []).map(x => x && (x.name || x.title || x)) })}
+معلومات إضافية من الإدارة:
+${knowledge()}
+قواعد الرد المقترح: لهجة سعودية ودودة ومهنية ومختصرة كرسالة واتساب، بدون Markdown. لا تخترع سعراً أو موعداً أو عرضاً غير موجود في البيانات. لا توجد حصة تجريبية مجانية. لا تذكر أسماء المدربين أو المدربات. وجّه بلطف نحو التدريب الشخصي متى كان مناسباً. الخصومات والاسترداد والتجميد قرار الإدارة.
+أجب بكائن JSON واحد فقط، بدون أي نص قبله أو بعده.`;
+  const user = `حلّل المحادثة وأعد JSON بهذه الحقول:
+{"category":"واحد من: ${CATS.join('، ')}","sentiment":"راضٍ|محايد|منزعج|غاضب","urgency":"عاجل|متوسط|عادي","rating":رقم صحيح 1-5 لجودة تعامل النادي (سرعة الرد، اللطف، صحة ووضوح الإجابة، محاولة البيع وخاصة التدريب الشخصي، إغلاق الطلب),"notes":["حتى 3 أسباب قصيرة للتقييم"],"summary":"ملخص بجملة أو جملتين","solution":"ماذا يفعل موظف النادي الآن، بخطوات قصيرة","reply":"رسالة جاهزة يرسلها الموظف للعميل الآن (فارغة إذا لا يلزم رد)","sales":"عالية|متوسطة|منخفضة|لا ينطبق","open":true إذا طلب العميل ما زال بلا حل أو ينتظر رداً، وإلا false}
+
+المحادثة:
+${tr}`;
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: MODEL, max_tokens: 1200, system, messages: [{ role: 'user', content: user }] })
+  });
+  const j = await r.json();
+  if (!r.ok) throw new Error('Claude API: ' + ((j.error && j.error.message) || r.status));
+  const txt = (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+  let v; try { v = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1)); } catch (e) { throw new Error('رد غير مفهوم من التحليل'); }
+  const s = (x, n) => String(x == null ? '' : x).slice(0, n);
+  return {
+    category: pickOne(v.category, CATS, 'أخرى'),
+    sentiment: pickOne(v.sentiment, ['راضٍ', 'محايد', 'منزعج', 'غاضب'], 'محايد'),
+    urgency: pickOne(v.urgency, ['عاجل', 'متوسط', 'عادي'], 'عادي'),
+    rating: Math.max(1, Math.min(5, Math.round(+v.rating || 3))),
+    notes: (Array.isArray(v.notes) ? v.notes : []).slice(0, 3).map(x => s(x, 160)),
+    summary: s(v.summary, 400), solution: s(v.solution, 800), reply: s(v.reply, 1500),
+    sales: pickOne(v.sales, ['عالية', 'متوسطة', 'منخفضة', 'لا ينطبق'], 'لا ينطبق'),
+    open: v.open !== false
+  };
+}
+// free fallback when no Claude API key is set: keyword classification and simple service rating
+const KW = [['شكوى', /شكو|زعل|سيء|سيئ|مشكل|ما رد|ما ترد|تأخر|استرجاع|استرداد|فلوسي|مو راضي|غلط|ازعاج|إزعاج/], ['تجديد أو تجميد', /تجديد|جدد|ينتهي|انتهى|تجميد|تمديد|اشتراكي/],
+  ['تدريب شخصي', /شخصي|برايفت|private|مدربة خاصة|مدرب خاص/i], ['برامج الأطفال', /بنتي|ولدي|طفل|أطفال|اطفال|عيال|جمباز|كاراتيه|تايكوندو|كيك/], ['حجز', /احجز|أحجز|حجز|موعد/],
+  ['الأسعار والعروض', /سعر|اسعار|أسعار|كم |بكم|عرض|عروض|خصم|تكلف/], ['المواعيد والجدول', /وقت|دوام|جدول|حصة|حصص|متى|ساعة/], ['استفسار اشتراك جديد', /اشتراك|اشترك|تسجيل|سجل/]];
+const RULE_REPLY = { 'شكوى': 'أهلاً فيك، نعتذر جداً عن اللي صار ونقدّر تواصلك معنا. بنتابع الموضوع بنفسنا ونرجع لك بحل اليوم إن شاء الله 🌷', 'تجديد أو تجميد': 'هلا فيك! يسعدنا استمرارك معنا 💪 أرسل لنا اسمك المسجل ونرتب لك الطلب مع الفريق.', 'تدريب شخصي': 'هلا وغلا! التدريب الشخصي عندنا مصمم على هدفك ومستواك. وش هدفك الحين (نزول وزن، شد، لياقة)؟ ونرتب لك أنسب باقة وموعد.', 'برامج الأطفال': 'أهلاً فيك! عندنا للأطفال جمباز ولياقة وكاراتيه وتايكوندو وكيك بوكسينغ. كم عمر الطفل ووش يحب أكثر؟ ونرسل لك التفاصيل والمواعيد.', 'حجز': 'تمام! وش اليوم والوقت المناسب لك؟ ونأكد لك الحجز.', 'الأسعار والعروض': 'هلا فيك! بنرسل لك تفاصيل الباقات والعروض الحالية، وإذا تحب نكلمك ونشرح لك الأنسب لهدفك.', 'المواعيد والجدول': 'أهلاً! بنرسل لك أوقات الدوام وجدول الحصص لهذا الشهر.', 'استفسار اشتراك جديد': 'هلا وغلا فيك! وش هدفك من الاشتراك؟ ونرشح لك الأنسب ونرسل لك التفاصيل.', 'أخرى': 'أهلاً فيك! كيف نقدر نخدمك؟ 🌷' };
+function rulesAnalyze(c) {
+  const M = c.msgs.slice(-80), cust = M.filter(m => m.f === 'c').map(m => m.x).join(' '), club = M.filter(m => m.f !== 'c').map(m => m.x).join(' ');
+  const category = (KW.find(k => k[1].test(cust)) || ['أخرى'])[0];
+  const last = M[M.length - 1] || {}, unanswered = last.f === 'c' || (last.f === 'bot' && /رقم النادي|خلل|الفريق|أحولك|بحوّلك|بنحولك|موظف/.test(last.x || '')), clubN = M.filter(m => m.f !== 'c').length;
+  const angry = /زعل|سيء|سيئ|غلط|مو راضي|ما رد|حرام عليكم/.test(cust);
+  let rating = 3; const notes = [];
+  // slow replies: customer message followed by the club's answer more than 30 minutes later
+  let slow = 0; for (let i = 1; i < M.length; i++) if (M[i].f !== 'c' && M[i - 1].f === 'c' && M[i].t - M[i - 1].t > 30 * 60e3) slow++;
+  if (!clubN) { rating = 1; notes.push('لم يرد النادي على العميل'); }
+  else {
+    if (/هلا|أهلا|اهلا|أهلاً|حياك|يسعدنا|شكرا|شكراً|العفو/.test(club)) { rating++; notes.push('ترحيب ولطف في الرد'); }
+    if (slow) { rating--; notes.push('تأخر في الرد'); }
+    if (unanswered) { rating--; notes.push(last.f === 'c' ? 'آخر رسالة من العميل بلا رد' : 'الرد الآلي حوّل العميل ولم يتابع موظف'); }
+    if (/شخصي/.test(club)) { rating++; notes.push('عُرض التدريب الشخصي'); }
+  }
+  if (angry) rating--;
+  const first = (M.find(m => m.f === 'c') || {}).x || '';
+  return {
+    category, sentiment: angry ? 'منزعج' : /شكرا|شكراً|تسلم|يعطيك|ممتاز|حلو/.test(cust) ? 'راضٍ' : 'محايد',
+    urgency: category === 'شكوى' ? 'عاجل' : unanswered ? 'متوسط' : 'عادي', rating: Math.max(1, Math.min(5, rating)), notes: notes.slice(0, 3),
+    summary: first.slice(0, 160),
+    solution: category === 'شكوى' ? 'تواصل مع العميل اليوم، اعتذر، افهم المشكلة بالتفصيل وارفعها للإدارة مع موعد حل واضح.' : unanswered ? 'رد على العميل الآن، وأجب سؤاله مباشرة، ثم اقترح الخطوة التالية (حجز أو اشتراك أو تدريب شخصي).' : 'تابع مع العميل واقترح التدريب الشخصي أو الباقة المناسبة، وثبّت موعداً.',
+    reply: unanswered || category === 'شكوى' ? RULE_REPLY[category] : '', sales: /سعر|اشترك|شخصي|احجز|حجز|عرض/.test(cust) ? 'عالية' : 'متوسطة', open: unanswered || category === 'شكوى', by: 'rules'
+  };
+}
+async function runAnalysis(c) {
+  const n = c.msgs.length, ai = process.env.ANTHROPIC_API_KEY ? Object.assign(await analyzeConv(c), { by: 'claude' }) : rulesAnalyze(c);
+  c.ai = ai; c.aiN = n; c.aiAt = Date.now(); delete c.aiFail;
+  if (!c.touched) c.status = ai.open ? (c.status === 'open' ? 'open' : 'new') : 'done';
+  saveI();
+  return c;
+}
+let analyzing = false;
+async function analyzeTick() {
+  if (analyzing) return;
+  analyzing = true;
+  try {
+    const now = Date.now();
+    const due = Object.values(I.convs).filter(c => (c.msgs.length > (c.aiN || 0) || (process.env.ANTHROPIC_API_KEY && c.ai && c.ai.by === 'rules')) && c.msgs.some(m => m.f === 'c') && now - c.at > QUIET_MIN * 60e3 && (c.aiFail || 0) < now)
+      .sort((a, b) => b.at - a.at).slice(0, 8);
+    for (const c of due) {
+      try { await runAnalysis(c); } catch (e) { c.aiFail = Date.now() + 30 * 60e3; console.error('analyze', e.message); }
+      await new Promise(r => setTimeout(r, 1500));
+    }
+  } finally { analyzing = false; }
+}
+setInterval(() => analyzeTick(), 2 * 60e3).unref();
+setTimeout(() => analyzeTick(), 30e3).unref();
 
 async function runTool(name, input, ctx) {
   try {
@@ -223,6 +360,11 @@ function textOf(msg) {
   return inner.conversation || (inner.extendedTextMessage || {}).text || (inner.imageMessage || {}).caption || (inner.videoMessage || {}).caption
     || (inner.buttonsResponseMessage || {}).selectedDisplayText || (inner.listResponseMessage || {}).title || '';
 }
+function mediaLabel(m) {
+  const x = (m.ephemeralMessage || m.viewOnceMessage || m.viewOnceMessageV2 || {}).message || m;
+  return x.audioMessage ? '[رسالة صوتية]' : x.imageMessage ? '[صورة]' : x.videoMessage ? '[فيديو]' : x.documentMessage ? '[ملف]' : x.stickerMessage ? '[ملصق]'
+    : x.locationMessage ? '[موقع]' : (x.contactMessage || x.contactsArrayMessage) ? '[جهة اتصال]' : '';
+}
 function phoneOf(key) {
   const cands = [key.senderPn, key.remoteJidAlt, key.participantPn, key.remoteJid];
   for (const c of cands) if (c && /@s\.whatsapp\.net$/.test(c)) return c.split('@')[0].split(':')[0];
@@ -233,14 +375,19 @@ function localPhone(intl) { const d = String(intl).replace(/\D/g, ''); return /^
 function onMessage(msg) {
   const jid = msg.key.remoteJid || '';
   if (!jid || /@g\.us$|@broadcast$|@newsletter$/.test(jid) || jid === 'status@broadcast') return;
+  const m = msg.message || {};
+  const logText = textOf(msg).trim() || mediaLabel(m);
+  const intl0 = phoneOf(msg.key);
   if (msg.key.fromMe) {
     // a reply typed by staff on the phone pauses the agent in this chat
     if (!sentByBot.has(msg.key.id) && textOf(msg)) { S.paused[jid] = Date.now() + PAUSE_H * 3600e3; save(); }
+    const id = msg.key.id;
+    if (logText) setTimeout(() => { if (!sentByBot.has(id)) record(jid, 'staff', logText, { phone: intl0 ? localPhone(intl0) : '', by: 'من جوال النادي' }); }, 2500);
     return;
   }
+  if (logText) record(jid, 'c', logText, { phone: intl0 ? localPhone(intl0) : '', name: msg.pushName || '' });
   if (!S.enabled || (S.paused[jid] || 0) > Date.now()) return;
   const txt = textOf(msg).trim();
-  const m = msg.message || {};
   if (!txt) {
     if (m.audioMessage || m.imageMessage || m.videoMessage || m.documentMessage || m.stickerMessage) {
       const chat = S.chats[jid] = S.chats[jid] || { h: [] };
@@ -277,11 +424,15 @@ async function flush(jid) {
   } finally { busy.delete(jid); try { await sock.sendPresenceUpdate('paused', jid); } catch (e) { } }
 }
 
-async function reply(jid, text) {
+// rec: false = not logged in the inbox (system messages such as app login details); {f:'staff', by} = sent by a staff member from the gym system
+async function reply(jid, text, rec) {
   if (!sock || status !== 'connected') return;
-  const r = await sock.sendMessage(jid, { text: String(text).replace(/\*\*(.+?)\*\*/g, '*$1*').slice(0, 3500) });
+  const body = String(text).replace(/\*\*(.+?)\*\*/g, '*$1*').slice(0, 3500);
+  const r = await sock.sendMessage(jid, { text: body });
   if (r && r.key) { sentByBot.add(r.key.id); if (sentByBot.size > 5000) sentByBot.delete(sentByBot.values().next().value); }
+  if (rec !== false) record(jid, (rec && rec.f) || 'bot', body, rec || null);
   S.stats.out++; save();
+  return r;
 }
 
 /* ---------------- renewal reminders ---------------- */
@@ -363,7 +514,7 @@ async function sendTick() {
       const q = S.queue[0];
       try {
         const [ok] = await sock.onWhatsApp(q.to);
-        if (ok && ok.exists) { await reply(ok.jid || (q.to + '@s.whatsapp.net'), q.text); q.st = 'sent'; S.sentDay.n++; }
+        if (ok && ok.exists) { await reply(ok.jid || (q.to + '@s.whatsapp.net'), q.text, false); q.st = 'sent'; S.sentDay.n++; }
         else q.st = 'nowa';
       } catch (e) { q.st = 'fail'; q.err = String(e.message || e).slice(0, 120); }
       q.at = Date.now(); S.queue.shift(); S.done = (S.done || []).concat([q]).slice(-500); save();
@@ -400,6 +551,38 @@ async function botRoute(req, res, u) {
     list.forEach(m => { const to = intlOf(m.phone), text = String(m.text || '').trim().slice(0, 3500); if (to && text) { const q = { id: crypto.randomBytes(5).toString('hex'), to, text, ref: String(m.ref || '').slice(0, 60), t: Date.now() }; S.queue.push(q); added.push(q.id); } });
     save(); setTimeout(() => sendTick(), 500);
     return jsonOut(res, 200, { queued: added.length, skipped: list.length - added.length, queue: S.queue.length, connected: status === 'connected' });
+  }
+  if (r === 'inbox') {
+    const L = Object.values(I.convs).sort((a, b) => b.at - a.at).slice(0, 1000).map(c => {
+      const last = c.msgs[c.msgs.length - 1] || {};
+      return { id: c.jid, name: c.name, phone: c.phone, at: c.at, status: c.status, n: c.msgs.length, last: { f: last.f, x: String(last.x || '').slice(0, 140) },
+        pending: c.msgs.length > (c.aiN || 0), ai: c.ai ? { category: c.ai.category, rating: c.ai.rating, urgency: c.ai.urgency, sentiment: c.ai.sentiment, summary: c.ai.summary, sales: c.ai.sales } : null };
+    });
+    return jsonOut(res, 200, { convs: L, ai: !!process.env.ANTHROPIC_API_KEY, quiet: QUIET_MIN, connected: status === 'connected' });
+  }
+  if (r.startsWith('inbox/') && req.method === 'POST') {
+    const c = I.convs[String(b.id || '')];
+    if (!c) return jsonOut(res, 404, { error: 'المحادثة غير موجودة' });
+    if (r === 'inbox/c') return jsonOut(res, 200, { conv: c });
+    if (r === 'inbox/update') {
+      if (['new', 'open', 'done'].indexOf(b.status) >= 0) { c.status = b.status; c.touched = true; }
+      if (typeof b.note === 'string') c.note = b.note.slice(0, 2000);
+      saveI(); return jsonOut(res, 200, { conv: c });
+    }
+    if (r === 'inbox/analyze') {
+      if (!c.msgs.length) return jsonOut(res, 400, { error: 'لا توجد رسائل' });
+      try { await runAnalysis(c); } catch (e) { return jsonOut(res, 502, { error: 'تعذّر التحليل: ' + e.message }); }
+      return jsonOut(res, 200, { conv: c });
+    }
+    if (r === 'inbox/send') {
+      const text = String(b.text || '').trim().slice(0, 3500);
+      if (!text) return jsonOut(res, 400, { error: 'اكتب نص الرد' });
+      if (!sock || status !== 'connected') return jsonOut(res, 409, { error: 'رقم النادي غير متصل الآن' });
+      try { await reply(c.jid, text, { f: 'staff', by: String(b.by || 'موظف') }); } catch (e) { return jsonOut(res, 502, { error: 'تعذّر الإرسال: ' + e.message }); }
+      S.paused[c.jid] = Date.now() + PAUSE_H * 3600e3; save();
+      if (c.status === 'new') c.status = 'open';
+      saveI(); return jsonOut(res, 200, { conv: c });
+    }
   }
   if (r === 'sent') return jsonOut(res, 200, { done: (S.done || []).slice(-300).map(q => ({ ref: q.ref, st: q.st, at: q.at })), pending: S.queue.map(q => q.ref) });
   return jsonOut(res, 404, { error: 'not found' });

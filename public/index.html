@@ -6246,14 +6246,119 @@ const _money29=money;
 money=function(n){const r=_money29(n);return langOn()?'SAR '+r.replace(' ر.س',''):r};
 ACT.langToggle=()=>setLang(LANG==='en'?'ar':'en');
 
+/* ===== WhatsApp conversations: logged by the agent, classified and rated automatically ===== */
+ROLES.reception.pages.push('inbox');
+const IB_CATS=['استفسار اشتراك جديد','تدريب شخصي','برامج الأطفال','تجديد أو تجميد','الأسعار والعروض','المواعيد والجدول','حجز','شكوى','أخرى'];
+const IB_ST={new:['تحتاج رد','bad'],open:['قيد المتابعة','warn'],done:['تم الحل','good']};
+const IB_FROM={c:'العميل',bot:'الرد الآلي',staff:'الموظف'};
+U.ib={list:[],loaded:false,err:''};U.ibCat='';U.ibSt='';U.ibQ='';
+let ibTimer=null;
+(()=>{const s=document.createElement('style');s.textContent=`
+.ibx{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:14px;align-items:start}
+.ib-l{display:grid;gap:8px;max-height:calc(100vh - 250px);overflow-y:auto;padding:2px}
+.ib-i{display:grid;gap:5px;text-align:start;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--surface);cursor:pointer;font:inherit;color:inherit;width:100%}
+.ib-i:hover{border-color:var(--accent)}.ib-i[aria-current=true]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}
+.ib-h{display:flex;justify-content:space-between;gap:8px;align-items:center}.ib-h b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-s{color:var(--muted);font-size:13px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ib-tg{display:flex;flex-wrap:wrap;gap:4px}
+.ib-star{color:#f59e0b;letter-spacing:1px;white-space:nowrap;font-size:14px}
+.ib-p{position:sticky;top:12px}
+.ib-an{display:grid;gap:10px;padding:14px;border-radius:14px;background:var(--surface-2);margin:0 16px 12px}.ib-an h3{font-size:14px;margin:0 0 2px}.ib-an p{margin:0}
+.ib-an ul{margin:2px 0 0;padding-inline-start:18px;font-size:13px}
+.ib-sec{padding:0 16px 12px;display:grid;gap:6px}.ib-sec textarea{width:100%;min-height:70px;font:inherit;border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--surface);color:inherit;resize:vertical}
+.ib-msgs{display:grid;gap:6px;max-height:460px;overflow-y:auto;padding:12px;background:var(--surface-2);border-radius:14px;margin:0 16px 16px}
+.ib-b{max-width:85%;padding:6px 10px;border-radius:12px;background:var(--surface);white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;justify-self:start}
+.ib-b.me{justify-self:end;background:var(--good-soft)}.ib-b small{display:block;color:var(--muted);font-size:11px}
+.ib-f{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px;align-items:center}.ib-f input{flex:1 1 220px;min-height:40px}
+.ib-chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:10px}.ib-chips .chip{flex:none;white-space:nowrap}.ib-chips .chip[aria-pressed=true]{background:var(--accent);color:var(--accent-ink,#fff);border-color:var(--accent)}
+@media(max-width:900px){.ibx{grid-template-columns:minmax(0,1fr)}.ib-l{max-height:none}.ib-p{position:static}}`;document.head.appendChild(s)})();
+const ibStars=n=>'<span class="ib-star" aria-label="تقييم '+n+' من 5">'+'★'.repeat(n)+'☆'.repeat(5-n)+'</span>';
+const ibTime=t=>t?new Date(t).toLocaleString(LOC,{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'';
+const ibName=c=>c.name||c.phone||'عميل';
+function ibView(){
+ const q=U.ibQ.trim().toLowerCase();
+ return U.ib.list.filter(c=>(!U.ibCat||(c.ai&&c.ai.category===U.ibCat))&&(!U.ibSt||c.status===U.ibSt)&&(!q||(ibName(c)+' '+(c.phone||'')+' '+(c.last.x||'')+' '+(c.ai?c.ai.summary:'')).toLowerCase().includes(q)));
+}
+function ibTopHtml(){
+ const L=U.ib.list,rated=L.filter(c=>c.ai),avg=rated.length?(rated.reduce((s,c)=>s+c.ai.rating,0)/rated.length).toFixed(1):'–';
+ return '<div class="strip s4" style="margin:0 0 14px"><div class="kpi"><span>كل المحادثات</span><b>'+L.length+'</b></div><div class="kpi"><span>تحتاج رد</span><b>'+L.filter(c=>c.status==='new').length+'</b></div><div class="kpi"><span>متوسط تقييم الخدمة</span><b>'+avg+' <small>/ 5</small></b></div><div class="kpi"><span>شكاوى مفتوحة</span><b>'+L.filter(c=>c.ai&&c.ai.category==='شكوى'&&c.status!=='done').length+'</b></div></div>'+
+ '<div class="ib-chips" role="group" aria-label="التصنيف">'+[''].concat(IB_CATS).map(k=>'<button type="button" class="chip" data-act="ibCat" data-k="'+esc(k)+'" aria-pressed="'+(k===U.ibCat)+'">'+(k?esc(k):'الكل')+' <small class="note">'+(k?L.filter(c=>c.ai&&c.ai.category===k).length:L.length)+'</small></button>').join('')+'</div>'+
+ '<div class="ib-chips" role="group" aria-label="الحالة">'+[['','كل الحالات']].concat(Object.keys(IB_ST).map(k=>[k,IB_ST[k][0]])).map(x=>'<button type="button" class="chip" data-act="ibStf" data-k="'+x[0]+'" aria-pressed="'+(x[0]===U.ibSt)+'">'+x[1]+(x[0]?' <small class="note">'+L.filter(c=>c.status===x[0]).length+'</small>':'')+'</button>').join('')+'</div>';
+}
+function ibListHtml(){
+ const v=ibView();
+ if(!v.length)return '<section class="card empty-big"><span class="eic">'+ic('msg',30)+'</span><h2>'+(U.ib.list.length?'لا توجد نتائج':'لا توجد محادثات بعد')+'</h2><p class="note">'+(U.ib.list.length?'غيّر البحث أو التصنيف.':'أي رسالة تصل لرقم النادي من الآن تظهر هنا تلقائياً.')+'</p></section>';
+ return v.map(c=>{const st=IB_ST[c.status]||IB_ST.new;return '<button type="button" class="ib-i" data-act="ibOpen" data-id="'+esc(c.id)+'" aria-current="'+(c.id===U.ibSel)+'">'+
+  '<span class="ib-h"><b>'+esc(ibName(c))+'</b>'+(c.ai?ibStars(c.ai.rating):'')+'</span>'+
+  '<span class="ib-tg"><span class="pill '+st[1]+'">'+st[0]+'</span>'+(c.ai?'<span class="pill">'+esc(c.ai.category)+'</span>'+(c.ai.urgency==='عاجل'?'<span class="pill bad">عاجل</span>':''):'<span class="pill">بانتظار التحليل</span>')+'<small class="note" style="margin-inline-start:auto">'+esc(ibTime(c.at))+'</small></span>'+
+  '<span class="ib-s">'+esc(c.ai&&!c.pending?c.ai.summary:(IB_FROM[c.last.f]||'')+': '+(c.last.x||''))+'</span></button>'}).join('');
+}
+function ibWa(ph){let d=String(ph||'').replace(/\D/g,'');if(/^05\d{8}$/.test(d))d='966'+d.slice(1);return /^\d{9,15}$/.test(d)?'https://wa.me/'+d:''}
+function ibPaneHtml(){
+ if(!U.ibSel)return '<div class="empty-big" style="padding:30px;text-align:center"><span class="eic">'+ic('msg',30)+'</span><h2>اختر محادثة</h2><p class="note">تظهر هنا الرسائل والتصنيف والتقييم والحل المقترح.</p></div>';
+ const c=U.ibConv;if(!c||c.jid!==U.ibSel)return '<p class="note" style="padding:20px">جارٍ فتح المحادثة…</p>';
+ const a=c.ai,link=ibWa(c.phone),pend=c.msgs.length>(c.aiN||0);
+ let h='<header class="card-h"><div><h2>'+esc(ibName(c))+'</h2><p class="note">'+(c.phone?'<span class="ltr num">'+esc(c.phone)+'</span> · ':'')+c.msgs.length+' رسالة'+(link?' · <a href="'+esc(link)+'" target="_blank" rel="noopener">فتح في واتساب</a>':'')+'</p></div>'+
+  '<select data-ibst="1" aria-label="حالة المحادثة">'+Object.keys(IB_ST).map(k=>'<option value="'+k+'"'+(k===c.status?' selected':'')+'>'+IB_ST[k][0]+'</option>').join('')+'</select></header>';
+ if(a){h+='<div class="ib-an"><div class="ib-tg"><span class="pill">'+esc(a.category)+'</span><span class="pill '+(a.urgency==='عاجل'?'bad':a.urgency==='متوسط'?'warn':'')+'">'+esc(a.urgency)+'</span><span class="pill '+(/منزعج|غاضب/.test(a.sentiment)?'bad':a.sentiment==='راضٍ'?'good':'')+'">العميل '+esc(a.sentiment)+'</span><span class="pill">فرصة البيع: '+esc(a.sales)+'</span></div>'+
+  '<div><h3>تقييم خدمة النادي '+ibStars(a.rating)+' '+a.rating+'/5</h3>'+(a.notes&&a.notes.length?'<ul>'+a.notes.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul>':'')+'</div>'+
+  '<div><h3>الملخص</h3><p>'+esc(a.summary)+'</p></div><div><h3>الحل المقترح</h3><p>'+esc(a.solution)+'</p></div>'+
+  '<small class="note">'+(a.by==='rules'?'تحليل سريع بالكلمات المفتاحية (يصير أدق تلقائياً عند إضافة مفتاح Claude لخدمة الواتساب)':'حلّلها الذكاء الاصطناعي')+' · آخر تحليل: '+esc(ibTime(c.aiAt))+(pend?' · وصلت رسائل جديدة بعده وسيُحدَّث تلقائياً':'')+'</small></div>';}
+ else h+='<div class="ib-an"><p>'+'تُحلَّل المحادثة تلقائياً بعد '+(U.ib.quiet||10)+' دقائق من آخر رسالة.'+'</p></div>';
+ h+='<div class="ib-sec"><b>الرد'+(a&&a.reply?' (مقترح، تقدر تعدّله)':'')+'</b><textarea id="ibR" maxlength="3500" placeholder="اكتب ردك للعميل">'+esc(a&&a.reply||'')+'</textarea><div class="acts">'+btn('ibSend',ic('msg',15)+' إرسال من رقم النادي','sm pri')+btn('ibCopy','نسخ','sm')+btn('ibRe',a?'إعادة التحليل':'تحليل الآن','sm')+'</div><small class="note">الإرسال من هنا يُسجَّل باسمك، ويوقف الرد الآلي في هذه المحادثة مؤقتاً.</small></div>';
+ h+='<div class="ib-sec"><b>ملاحظات الفريق</b><textarea data-ibnote="1" maxlength="2000" placeholder="ملاحظة للمتابعة">'+esc(c.note||'')+'</textarea></div>';
+ h+='<div class="ib-msgs" id="ibM">'+c.msgs.map(m=>'<div class="ib-b'+(m.f==='c'?'':' me')+'"><small>'+esc(m.f==='c'?ibName(c):(m.by&&m.f==='staff'?m.by:IB_FROM[m.f]))+' · '+esc(ibTime(m.t))+'</small>'+esc(m.x)+'</div>').join('')+'</div>';
+ return h;
+}
+function ibDraw(){const t=$('#ibT'),l=$('#ibL');if(t)t.innerHTML=ibTopHtml();if(l)l.innerHTML=ibListHtml()}
+function ibDrawPane(){const p=$('#ibP');if(!p)return;p.innerHTML=ibPaneHtml();const m=$('#ibM');if(m)m.scrollTop=m.scrollHeight}
+async function ibLoad(id,quiet){
+ if(!quiet){U.ibSel=id;U.ibConv=null;ibDraw();ibDrawPane();if(innerWidth<900){const p=$('#ibP');if(p)p.scrollIntoView({behavior:'smooth'})}}
+ try{const r=await api('wa/inbox/c',{method:'POST',body:{id}});if(U.ibSel!==id)return;U.ibConv=r.conv;ibDrawPane()}catch(e){if(!quiet)toast(e.message)}
+}
+async function ibPoll(){
+ try{const r=await api('wa/inbox');const first=!U.ib.loaded;U.ib={list:r.convs||[],loaded:true,err:'',ai:r.ai,quiet:r.quiet};
+  if(U.page!=='inbox')return;
+  if(first||!$('#ibL')){render();return}
+  ibDraw();
+  const s=U.ibSel&&U.ib.list.find(c=>c.id===U.ibSel),p=$('#ibP');
+  if(s&&U.ibConv&&(s.n!==U.ibConv.msgs.length||s.status!==U.ibConv.status||(s.ai&&s.ai.rating)!==(U.ibConv.ai&&U.ibConv.ai.rating))&&!(p&&p.contains(document.activeElement)&&document.activeElement.tagName==='TEXTAREA'))ibLoad(U.ibSel,true);
+ }catch(e){const was=U.ib.err;U.ib.err=e.message||'تعذّر الوصول لخدمة الواتساب';if(U.page==='inbox'&&!U.ib.loaded&&was!==U.ib.err)render()}
+}
+function ibStart(){if(ibTimer)return;ibPoll();ibTimer=setInterval(()=>{if(U.page!=='inbox'||document.hidden){clearInterval(ibTimer);ibTimer=null;return}ibPoll()},15000)}
+function pageInbox(){
+ setTimeout(()=>{ibStart();const m=$('#ibM');if(m)m.scrollTop=m.scrollHeight},0);
+ let h=head('محادثات واتساب','كل محادثات رقم النادي تُسجَّل تلقائياً، وتُصنَّف وتُقيَّم مع حل مقترح ورد جاهز.');
+ if(!U.ib.loaded)return h+'<section class="card empty-big"><span class="eic">'+ic('msg',30)+'</span><h2>'+(U.ib.err?'تعذّر الوصول لخدمة الواتساب':'جارٍ تحميل المحادثات…')+'</h2>'+(U.ib.err?'<p class="note">'+esc(U.ib.err)+'</p>'+btn('ibRetry','إعادة المحاولة','pri'):'')+'</section>';
+ return h+'<div id="ibT">'+ibTopHtml()+'</div><div class="ib-f"><input type="search" data-in="ibQ" value="'+esc(U.ibQ)+'" placeholder="ابحث بالاسم أو الرقم أو نص المحادثة" aria-label="بحث"></div>'+
+  '<div class="ibx"><div class="ib-l" id="ibL">'+ibListHtml()+'</div><section class="card ib-p" id="ibP" aria-live="polite">'+ibPaneHtml()+'</section></div>';
+}
+IN.ibQ=v=>{U.ibQ=v;const l=$('#ibL');if(l)l.innerHTML=ibListHtml()};
+Object.assign(ACT,{
+ ibOpen:d=>ibLoad(d.id),
+ ibCat:d=>{U.ibCat=d.k;ibDraw()},
+ ibStf:d=>{U.ibSt=d.k;ibDraw()},
+ ibRetry:()=>{U.ib.err='';render();ibPoll()},
+ ibCopy:()=>{const t=$('#ibR');if(!t||!t.value.trim())return;navigator.clipboard.writeText(t.value).then(()=>toast('نُسخ الرد')).catch(()=>{t.select();toast('انسخ النص المحدد')})},
+ ibRe:(d,b)=>{const id=U.ibSel;if(!id)return;b.disabled=true;b.textContent='جارٍ التحليل…';
+  api('wa/inbox/analyze',{method:'POST',body:{id}}).then(r=>{if(U.ibSel===id){U.ibConv=r.conv;ibDrawPane()}toast('تم التحليل');ibPoll()}).catch(e=>{toast(e.message);b.disabled=false;b.textContent='تحليل الآن'})},
+ ibSend:(d,b)=>{const id=U.ibSel,t=$('#ibR'),text=t?t.value.trim():'';if(!id||!text){toast('اكتب نص الرد');return}
+  confirmModal('إرسال الرد','سيُرسل الرد للعميل من رقم واتساب النادي باسمك.','إرسال',()=>api('wa/inbox/send',{method:'POST',body:{id,text}}).then(r=>{if(U.ibSel===id){U.ibConv=r.conv;U.ibConv.ai&&(U.ibConv.ai=Object.assign({},U.ibConv.ai,{reply:''}));ibDrawPane()}toast('أُرسل الرد');ibPoll()}).catch(e=>toast(e.message)))}
+});
+document.addEventListener('change',e=>{const t=e.target;if(!t.dataset||U.page!=='inbox'||!U.ibSel)return;
+ const id=U.ibSel;
+ if(t.dataset.ibst)api('wa/inbox/update',{method:'POST',body:{id,status:t.value}}).then(r=>{if(U.ibSel===id)U.ibConv=r.conv;toast('تم تحديث الحالة');ibPoll()}).catch(er=>toast(er.message));
+ if(t.dataset.ibnote&&U.ibConv&&t.value!==(U.ibConv.note||''))api('wa/inbox/update',{method:'POST',body:{id,note:t.value}}).then(r=>{if(U.ibSel===id)U.ibConv.note=r.conv.note;toast('حُفظت الملاحظة')}).catch(er=>toast(er.message));
+});
+
 /* ---------- shell + router ---------- */
 const PAGES={
  dashboard:{t:'لوحة التحكم',icon:'dash',fn:pageDashboard2},members:{t:'الأعضاء',icon:'members',fn:pageMembers},subs:{t:'الاشتراكات',icon:'subs',fn:pageSubs},checkin:{t:'الحضور',icon:'checkin',fn:pageCheckin},
  finance:{t:'المالية',icon:'finance',fn:pageFinance2},shift:{t:'إغلاق الوردية',icon:'shift',fn:pageShift},pt:{t:'التدريب الشخصي',icon:'dumbbell',fn:pagePT},home:{t:'الرئيسية',icon:'home',fn:()=>isPhone()&&SESS&&SESS.role==='trainee'?pageHomeApp():pageHome()},audit:{t:'سجل العمليات',icon:'shield',fn:pageAudit},classes:{t:'جدول الحصص',icon:'classes',fn:()=>{const h=pageClasses2(),i=h.indexOf('</div></div>',h.indexOf('<div class="acts">'))+12;return h.slice(0,i)+unlinkedPanel()+h.slice(i)}},trainers:{t:'المدربون',icon:'trainers',fn:pageTrainers},reports:{t:'التقارير',icon:'reports',fn:pageReports},settings:{t:'الإعدادات',icon:'settings',fn:pageSettings},
  newmember:{t:'عضو جديد',icon:'plus',fn:pageNewMember},schedule:{t:'الجدول الشهري',icon:'classes',fn:pageSchedule},portal:{t:'بطاقة المتدرب',icon:'subs',fn:pagePortal},gate:{t:'بوابة QR',icon:'qr',fn:pageGate},requests:{t:'طلبات التجميد',icon:'warn',fn:pageRequests},trainer:{t:'لوحة المدرب',icon:'trainers',fn:pageTrainer},marketing:{t:'التسويق',icon:'msg',fn:pageMarketing},coach:{t:'لوحة المدربة',icon:'trainers',fn:pageCoach},feedback:{t:'الشكاوى والاقتراحات',icon:'msg',fn:pageFeedback},acct:{t:'المحاسبة والقوائم',icon:'book',fn:pageAcct},site:{t:'الموقع الإلكتروني',icon:'globe',fn:pageSite},blog:{t:'المدونة',icon:'news',fn:pageBlog},imp:{t:'استيراد من النظام السابق',icon:'file',fn:pageImport},clock:{t:'حضور الموظفين',icon:'pinpt',fn:pageClock},bulkapp:{t:'تفعيل دخول المشتركين',icon:'lock',fn:pageBulkApp},acchub:{t:'مركز المحاسب',icon:'calc',fn:pageAccHub},income:{t:'ملف الدخل',icon:'finance',fn:pageIncome},wa:{t:'واتساب النادي',icon:'msg',fn:pageWa},perksAdm:{t:'عروض المشتركين',icon:'gift',fn:pagePerksAdm},perks:{t:'بطاقة الخصومات',icon:'gift',fn:pagePerks},timetable:{t:'جدول الحصص',icon:'classes',fn:pageTimetable},golive:{t:'بدء التشغيل الفعلي',icon:'flag',fn:pageGoLive},news:{t:'المدونة',icon:'news',fn:pageNews},
- daily:{t:'العملاء اليوميون',icon:'day',fn:pageDaily},leads:{t:'العملاء المحتملون',icon:'lead',fn:pageLeads},cashbox:{t:'صندوق المال',icon:'box',fn:pageCashbox}
+ daily:{t:'العملاء اليوميون',icon:'day',fn:pageDaily},leads:{t:'العملاء المحتملون',icon:'lead',fn:pageLeads},cashbox:{t:'صندوق المال',icon:'box',fn:pageCashbox},inbox:{t:'محادثات واتساب',icon:'msg',fn:pageInbox}
 };
-const NAV=[['الرئيسية',['dashboard','home','timetable','news','perks','income']],['الأعضاء',['members','newmember','leads','subs','requests','feedback','schedule','portal']],['الدخول والحضور',['gate','checkin','daily','clock']],['المالية',['acchub','cashbox','finance','acct','shift']],['التشغيل',['coach','pt','classes','trainers']],['التسويق',['wa','marketing','perksAdm','site','blog']],['التحليل',['reports','audit','settings','golive']]];
+const NAV=[['الرئيسية',['dashboard','home','timetable','news','perks','income']],['الأعضاء',['members','newmember','leads','subs','requests','feedback','schedule','portal']],['الدخول والحضور',['gate','checkin','daily','clock']],['المالية',['acchub','cashbox','finance','acct','shift']],['التشغيل',['coach','pt','classes','trainers']],['التسويق',['inbox','wa','marketing','perksAdm','site','blog']],['التحليل',['reports','audit','settings','golive']]];
 function shell(){
  $('#app').innerHTML='<div class="shell"><aside class="rail" aria-label="القائمة الرئيسية"><div class="brand"><span class="brandlogo" role="img" aria-label="جولة اللياقة"><i class="t"></i><i class="m"></i></span><small id="gymname"></small></div>'+(can('finance')?'<button type="button" class="inc" data-act="incomeModal" id="incR" aria-label="دخل اليوم، اعرض التفاصيل"></button>':'')+'<nav class="nav">'+NAV.map(g=>[g[0],g[1].filter(k=>can(k)&&(k!=='home'||SESS.role==='trainee')&&(k!=='news'||SESS.role==='trainee'||SESS.role==='trainer')&&(k!=='perks'||SESS.role==='trainee')&&(k!=='timetable'||SESS.role==='trainee'))]).filter(g=>g[1].length).map(g=>'<p class="grp">'+g[0]+'</p>'+g[1].map(k=>'<a href="#'+k+'" data-p="'+k+'">'+ic(PAGES[k].icon)+'<span>'+PAGES[k].t+'</span>'+(k==='requests'?'<em class="badge" id="b-req" hidden></em>':'')+(k==='leads'?'<em class="badge" id="b-lead" hidden></em>':'')+(k==='feedback'?'<em class="badge" id="b-fb" hidden></em>':'')+'</a>').join('')).join('')+'</nav><div class="rfoot"><div class="mode" id="mode"></div><button type="button" class="btn sm" data-act="toggleTheme">'+ic('moon',15)+' تبديل المظهر</button><p id="syncst" class="sync" role="status"></p></div></aside><div class="scrim" data-act="closeMenu"></div><main class="main"><div class="top"><button type="button" class="ib" data-act="openMenu" aria-label="فتح القائمة">'+ic('menu',22)+'</button><b class="tt" id="ttl"></b>'+(can('finance')?'<button type="button" class="btn sm inc-t" data-act="incomeModal" id="incT" aria-label="دخل اليوم"></button>':'')+(can('checkin')?'<button type="button" class="btn sm pri" data-act="goCheckin">'+ic('checkin',15)+' حضور</button>':'')+'</div><div id="view"></div></main></div><div id="toast" role="status" aria-live="polite"></div>';
 }

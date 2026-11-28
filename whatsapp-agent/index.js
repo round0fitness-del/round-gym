@@ -615,11 +615,24 @@ http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'), k = u.searchParams.get('key') || '';
   if (u.pathname === '/healthz') { res.writeHead(200); return res.end('ok'); }
   if (u.pathname.startsWith('/bot/')) { try { return await botRoute(req, res, u); } catch (e) { return jsonOut(res, 500, { error: String(e.message || e) }); } }
+  const ccOk = () => { const got = String(req.headers['x-cc-key'] || ''); return CC_KEY.length >= 16 && got.length === CC_KEY.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(CC_KEY)); };
+  if (u.pathname === '/cc/member' && req.method === 'GET') {
+    // read-only member card for the customer-service system
+    if (!ccOk()) return jsonOut(res, 401, { error: 'unauthorized' });
+    const ph = localPhone(String(u.searchParams.get('phone') || ''));
+    if (!/^05\d{8}$/.test(ph)) return jsonOut(res, 200, { found: false });
+    try { return jsonOut(res, 200, await gym('member', { phone: ph })); } catch (e) { return jsonOut(res, 502, { error: 'نظام النادي لا يستجيب' }); }
+  }
+  if (u.pathname === '/cc/convs' && req.method === 'GET') {
+    // classification of every conversation (category, mood, urgency, service rating, summary, suggested solution and reply)
+    if (!ccOk()) return jsonOut(res, 401, { error: 'unauthorized' });
+    const L = Object.values(I.convs).sort((a, b) => b.at - a.at).slice(0, 2000).map(c => ({ jid: c.jid, phone: c.phone, name: c.name, status: c.status, at: c.at, aiAt: c.aiAt || 0, pending: c.msgs.length > (c.aiN || 0), ai: c.ai || null }));
+    return jsonOut(res, 200, { convs: L, ai: !!process.env.ANTHROPIC_API_KEY, quiet: QUIET_MIN });
+  }
   if (u.pathname === '/cc/send' && req.method === 'POST') {
     // a staff reply typed in the customer-service system, sent from the club number
     try {
-      const got = String(req.headers['x-cc-key'] || '');
-      if (CC_KEY.length < 16 || got.length !== CC_KEY.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(CC_KEY))) return jsonOut(res, 401, { error: 'unauthorized' });
+      if (!ccOk()) return jsonOut(res, 401, { error: 'unauthorized' });
       let body = ''; for await (const c of req) { body += c; if (body.length > 20000) break; }
       let b = {}; try { b = JSON.parse(body || '{}'); } catch (e) { return jsonOut(res, 400, { error: 'bad json' }); }
       const text = String(b.text || '').trim().slice(0, 3500);

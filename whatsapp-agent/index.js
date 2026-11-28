@@ -437,6 +437,10 @@ async function flush(jid) {
     if (h.length > 40) return;
     const chat = S.chats[jid];
     if (chat && chat.verifiedPhone && !p.ctx.phone) p.ctx.verifiedPhone = chat.verifiedPhone;
+    // menu replies (no AI): used when the menu is on and set to "always", or when there is no Claude key
+    const cfg = await menuCfg();
+    if (cfg && cfg.enabled && (cfg.mode === 'menu' || !process.env.ANTHROPIC_API_KEY)) { await menuReply(jid, p.ctx, p.texts[p.texts.length - 1], cfg); return; }
+    if (!process.env.ANTHROPIC_API_KEY) return;   // no AI and no menu: stay quiet, staff reply by hand
     try { await sock.sendPresenceUpdate('composing', jid); } catch (e) { }
     const out = await answer(jid, p.ctx, p.texts.join('\n'));
     if (out && (S.paused[jid] || 0) < Date.now()) await reply(jid, out);
@@ -446,6 +450,78 @@ async function flush(jid) {
     const info = infoCache.v || {};
     await reply(jid, 'عذراً، صار عندنا خلل بسيط في الرد الآلي 🙏 تقدر تتواصل معنا مباشرة على ' + (info.phone || 'رقم النادي'));
   } finally { busy.delete(jid); try { await sock.sendPresenceUpdate('paused', jid); } catch (e) { } }
+}
+
+/* ---------------- menu replies (no AI), texts edited in the customer-service system ---------------- */
+let menuCache = { at: 0, v: S.menuCfg || null };
+async function menuCfg() {
+  if (!CC_URL || !CC_KEY) return null;
+  if (Date.now() - menuCache.at < 60e3) return menuCache.v;
+  try {
+    const r = await fetch(CC_URL + '/api/menu', { headers: { 'x-device-key': CC_KEY }, signal: AbortSignal.timeout(8000) });
+    if (r.ok) { const v = await r.json(); menuCache = { at: Date.now(), v }; S.menuCfg = v; save(); }
+    else menuCache.at = Date.now() - 45e3;
+  } catch (e) { menuCache.at = Date.now() - 45e3; }
+  return menuCache.v;
+}
+const NUM_EMOJI = ['0️⃣', '1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣'];
+const toDigits = s => String(s || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+async function fillPlaceholders(text) {
+  if (!/\{\w+\}/.test(text)) return text;
+  let info = {}; try { info = await gymInfo(); } catch (e) { }
+  const list = (a, f) => (a || []).map(f).filter(Boolean).join('\n');
+  const map = info.map ? 'https://maps.google.com/?q=' + encodeURIComponent(info.map) : '';
+  const V = {
+    gym: info.gym || 'جولة اللياقة', phone: info.phone || '', hours: info.hours || '', address: info.address || '', map,
+    offers: list(info.offers, o => o && o.title ? '• ' + o.title + (o.text ? ' — ' + o.text : '') : ''),
+    programs: list(info.programs, o => o && o.title ? '• ' + o.title + (o.text ? ': ' + o.text : '') : ''),
+    plans: list(info.plans, o => o && o.name ? '• ' + o.name + (o.price ? ' — ' + o.price + ' ريال' : '') : ''),
+    ptplans: list(info.ptPlans, o => o && o.name ? '• ' + o.name + (o.sessions ? ' (' + o.sessions + ' جلسات)' : '') + (o.price ? ' — ' + o.price + ' ريال' : '') : '')
+  };
+  return text.replace(/\{(\w+)\}/g, (all, k) => (k.toLowerCase() in V ? V[k.toLowerCase()] : all)).replace(/\n{3,}/g, '\n\n').trim();
+}
+function menuText(cfg) {
+  const items = (cfg.items || []).filter(x => x && x.title);
+  return (cfg.welcome || '').trim() + '\n\n' + items.map((x, i) => (NUM_EMOJI[i + 1] || (i + 1) + '.') + ' ' + x.title).join('\n');
+}
+async function memberText(ctx, cfg) {
+  if (!ctx.phone) return cfg.notMember || '';
+  let r; try { r = await gym('member', { phone: ctx.phone }); } catch (e) { return cfg.notMember || ''; }
+  if (!r.found) return cfg.notMember || '';
+  const m = r.member, ms = m.membership, L = ['هلا ' + String(m.name || '').split(' ')[0] + ' 🌷'];
+  if (!ms) L.push('ما عندك اشتراك حالياً.');
+  else if (ms.expired) L.push('اشتراكك (' + ms.plan + ') انتهى بتاريخ ' + ms.end + '.');
+  else L.push('اشتراكك: *' + ms.plan + '*' + (ms.frozen ? ' (مجمّد حالياً)' : '') + '\nينتهي: ' + ms.end + ' · باقي ' + ms.daysLeft + ' يوم');
+  (m.ptPacks || []).forEach(k => L.push('🏋️ ' + k.name + ': باقي *' + k.left + '* جلسة' + (k.expires ? ' (حتى ' + k.expires + ')' : '')));
+  const up = (m.upcomingSessions || []).slice(0, 3).map(x => '• ' + x.date + ' ' + x.time + ' — ' + x.kind);   // trainers' names stay inside the club system
+  if (up.length) L.push('مواعيدك القادمة:\n' + up.join('\n'));
+  return L.join('\n');
+}
+async function menuReply(jid, ctx, text, cfg) {
+  const chat = S.chats[jid] = S.chats[jid] || { h: [] };
+  const items = (cfg.items || []).filter(x => x && x.title);
+  const back = cfg.back ? '\n\n' + cfg.back : '';
+  const t = toDigits(text).trim();
+  const sendMenu = async () => { chat.menuAt = Date.now(); chat.at = Date.now(); save(); await reply(jid, await fillPlaceholders(menuText(cfg))); };
+  const n = /^\d{1,2}$/.test(t) ? +t : null;
+  if (n === 0 || (n !== null && !items[n - 1])) return sendMenu();
+  if (n !== null) {
+    const it = items[n - 1];
+    chat.menuAt = Date.now(); chat.at = Date.now(); save();
+    if (it.type === 'staff') {
+      await reply(jid, await fillPlaceholders(it.reply || cfg.handoff || 'تم تحويلك لإحدى موظفاتنا وسيتم الرد عليك قريباً 🌷'));
+      S.paused[jid] = Date.now() + PAUSE_H * 3600e3; save();
+      const c = I.convs[jid]; if (c) { c.status = 'open'; c.touched = false; saveI(); }
+      logEv('طلب التحدث مع موظفة: ' + (ctx.phone || ctx.pushName || jid));
+      return;
+    }
+    if (it.type === 'member') return reply(jid, (await memberText(ctx, cfg)) + back);
+    return reply(jid, (await fillPlaceholders(it.reply || '')) + back);
+  }
+  const greet = /^(هلا|اهلا|أهلا|أهلاً|اهلاً|السلام|سلام|مرحبا|مرحباً|هاي|hi|hello|hey|القائمة|قائمة|menu|start)/i.test(t);
+  if (greet || !chat.menuAt || Date.now() - chat.menuAt > 6 * 3600e3) return sendMenu();
+  // free text after the menu: remind once in a while, otherwise stay quiet so staff can answer
+  if (cfg.fallback && (!chat.hintAt || Date.now() - chat.hintAt > 30 * 60e3)) { chat.hintAt = Date.now(); save(); await reply(jid, cfg.fallback); }
 }
 
 // rec: false = not logged in the inbox (system messages such as app login details); {f:'staff', by} = sent by a staff member from the gym system

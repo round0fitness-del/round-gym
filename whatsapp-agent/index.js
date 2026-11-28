@@ -62,19 +62,45 @@ function convOf(jid, meta) {
   if (meta && meta.name && !c.name) c.name = String(meta.name).slice(0, 60);
   return c;
 }
+// WhatsApp may address the same customer by a hidden id (…@lid) or by phone number: keep one conversation per customer
+I.alias = I.alias || {};
+const canon = jid => I.alias[jid] || jid;
+function linkAlias(lid, pj) {
+  if (!lid || !pj || lid === pj || I.alias[lid] === pj) return;
+  I.alias[lid] = pj;
+  const a = I.convs[lid];
+  if (a) {   // merge a conversation saved under the hidden id
+    const b = convOf(pj, { phone: a.phone, name: a.name });
+    const ids = new Set(b.msgs.map(m => m.id).filter(Boolean));
+    b.msgs = b.msgs.concat(a.msgs.filter(m => !m.id || !ids.has(m.id))).sort((x, y) => x.t - y.t).slice(-300);
+    b.at = Math.max(b.at || 0, a.at || 0); b.aiN = 0;
+    if (!b.note && a.note) b.note = a.note;
+    if (!b.as && a.as) b.as = a.as;
+    delete I.convs[lid];
+  }
+  saveI();
+}
 function record(jid, f, text, meta) {
   if (!jid || !text) return;
+  jid = canon(jid);
   const c = convOf(jid, meta);
-  const m = { t: Date.now(), f, x: String(text).slice(0, 2000) };
+  if (meta && meta.id) {   // same message seen again (e.g. it could not be decrypted the first time): update it
+    const old = c.msgs.find(x => x.id === meta.id);
+    if (old) { if (old.enc && !meta.enc) { old.x = String(text).slice(0, 2000); delete old.enc; if (meta.md) old.md = meta.md; c.aiN = Math.min(c.aiN || 0, c.msgs.indexOf(old)); saveI(); } return; }
+  }
+  const m = { t: (meta && meta.t) || Date.now(), f, x: String(text).slice(0, 2000) };
+  if (meta && meta.id) m.id = String(meta.id).slice(0, 64);
+  if (meta && meta.enc) m.enc = 1;
   if (meta && meta.by) m.by = String(meta.by).slice(0, 60);
   if (meta && meta.k) m.k = meta.k;          // bot message that is not a real answer: menu, hint, handoff, err, remind
   if (meta && meta.md) m.md = meta.md;        // attached picture, voice note, video or file
   c.msgs.push(m);
+  if (c.msgs.length > 1 && c.msgs[c.msgs.length - 2].t > m.t) c.msgs.sort((a, b) => a.t - b.t);
   if (c.msgs.length > 300) { c.msgs = c.msgs.slice(-300); c.aiN = Math.min(c.aiN, c.msgs.length); }
-  c.at = m.t;
-  if (f === 'c' && c.status === 'done') { c.status = 'new'; c.touched = false; }
+  c.at = Math.max(c.at || 0, m.t);
+  if (f === 'c' && c.status === 'done' && Date.now() - m.t < 864e5) { c.status = 'new'; c.touched = false; }
   saveI();
-  if (f === 'c') complaintNow(c, m);
+  if (f === 'c' && !m.enc && Date.now() - m.t < 3600e3) complaintNow(c, m);
   ccForward({ jid, number: c.phone || '', name: c.name || '', direction: f === 'c' ? 'in' : 'out', by: m.by || (f === 'bot' ? 'الرد الآلي' : ''), body: m.x, at: new Date(m.t).toISOString() });
 }
 
@@ -549,8 +575,8 @@ async function start() {
     }
   });
   sock.ev.on('messages.upsert', ({ messages, type }) => {
-    if (type !== 'notify') return;
-    messages.forEach(m => { try { onMessage(m); } catch (e) { console.error('msg', e); } });
+    if (type !== 'notify' && type !== 'append') return;
+    messages.forEach(m => { try { onMessage(m, type === 'notify'); } catch (e) { console.error('msg', e); } });
   });
 }
 
@@ -572,20 +598,31 @@ function phoneOf(key) {
 }
 function localPhone(intl) { const d = String(intl).replace(/\D/g, ''); return /^9665\d{8}$/.test(d) ? '0' + d.slice(3) : d; }
 
-function onMessage(msg) {
+let diagN = 0;
+function onMessage(msg, live) {
   const jid = msg.key.remoteJid || '';
   if (!jid || /@g\.us$|@broadcast$|@newsletter$/.test(jid) || jid === 'status@broadcast') return;
   const m = msg.message || {};
   const logText = textOf(msg).trim() || mediaLabel(m);
   const intl0 = phoneOf(msg.key);
+  const ts = (+msg.messageTimestamp || 0) * 1000, t = !live && ts > 1e12 && ts <= Date.now() + 60e3 ? ts : Date.now();
+  const enc = !logText && msg.messageStubType === 2;   // arrived but could not be decrypted yet
+  if (diagN < 300 && !msg.key.fromMe) {
+    diagN++;
+    console.log('in', live ? 'live' : 'append', (jid.split('@')[1] || ''), 'pn:' + (intl0 ? 'yes' : 'no'), 'text:' + (logText ? 'yes' : 'no'), 'stub:' + (msg.messageStubType || 0),
+      String((msg.messageStubParameters || [])[0] || '').slice(0, 60), 'keys:' + Object.keys(m).slice(0, 3).join(','));
+  }
+  if (intl0 && /@lid$/.test(jid)) linkAlias(jid, intl0 + '@s.whatsapp.net');
   if (msg.key.fromMe) {
+    if (!live) { if (logText) record(jid, 'staff', logText, { phone: intl0 ? localPhone(intl0) : '', by: 'من جوال النادي', id: msg.key.id, t }); return; }
     // a reply typed by staff on the phone pauses the agent in this chat
     if (!sentByBot.has(msg.key.id) && textOf(msg)) { S.paused[jid] = Date.now() + PAUSE_H * 3600e3; save(); }
     const id = msg.key.id;
-    if (logText) setTimeout(() => { if (!sentByBot.has(id)) record(jid, 'staff', logText, { phone: intl0 ? localPhone(intl0) : '', by: 'من جوال النادي', md: grabMedia(msg) }); }, 2500);
+    if (logText) setTimeout(() => { if (!sentByBot.has(id)) record(jid, 'staff', logText, { phone: intl0 ? localPhone(intl0) : '', by: 'من جوال النادي', md: grabMedia(msg), id, t }); }, 2500);
     return;
   }
-  if (logText) record(jid, 'c', logText, { phone: intl0 ? localPhone(intl0) : '', name: msg.pushName || '', md: grabMedia(msg) });
+  if (logText || enc) record(jid, 'c', logText || '[رسالة لم تُقرأ بعد: تظهر هنا تلقائياً أول ما تكتمل، أو افتحها من جوال النادي]', { phone: intl0 ? localPhone(intl0) : '', name: msg.pushName || '', md: logText ? grabMedia(msg) : null, id: msg.key.id, t, enc });
+  if (!live) return;
   if (!S.enabled || (S.paused[jid] || 0) > Date.now()) return;
   const txt = textOf(msg).trim();
   if (!txt) {

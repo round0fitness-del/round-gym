@@ -72,7 +72,31 @@ function record(jid, f, text, meta) {
   c.at = m.t;
   if (f === 'c' && c.status === 'done') { c.status = 'new'; c.touched = false; }
   saveI();
+  ccForward({ jid, number: c.phone || '', name: c.name || '', direction: f === 'c' ? 'in' : 'out', by: m.by || (f === 'bot' ? 'الرد الآلي' : ''), body: m.x, at: new Date(m.t).toISOString() });
 }
+
+/* ---------------- copy of every message to the separate customer-service system (CALLCENTER_URL) ---------------- */
+const CC_URL = String(process.env.CALLCENTER_URL || '').replace(/\/$/, '');
+const CC_KEY = String(process.env.CALLCENTER_KEY || '');
+const ccQ = [];
+let ccBusy = false;
+function ccForward(o) {
+  if (!CC_URL || !CC_KEY) return;
+  ccQ.push(o); if (ccQ.length > 2000) ccQ.shift();
+  ccFlush();
+}
+async function ccFlush() {
+  if (ccBusy) return;
+  ccBusy = true;
+  try {
+    while (ccQ.length) {
+      const r = await fetch(CC_URL + '/api/whatsapp', { method: 'POST', headers: { 'content-type': 'application/json', 'x-device-key': CC_KEY }, body: JSON.stringify(ccQ[0]), signal: AbortSignal.timeout(10000) }).catch(e => null);
+      if (!r || r.status >= 500) break;          // system unreachable: keep the message and retry later
+      ccQ.shift();
+    }
+  } finally { ccBusy = false; }
+}
+setInterval(() => ccFlush(), 30e3).unref();
 // first run: bring in the recent chats the agent already remembers
 if (!I.seeded) {
   Object.keys(S.chats || {}).forEach(j => {
@@ -591,6 +615,29 @@ http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'), k = u.searchParams.get('key') || '';
   if (u.pathname === '/healthz') { res.writeHead(200); return res.end('ok'); }
   if (u.pathname.startsWith('/bot/')) { try { return await botRoute(req, res, u); } catch (e) { return jsonOut(res, 500, { error: String(e.message || e) }); } }
+  if (u.pathname === '/cc/send' && req.method === 'POST') {
+    // a staff reply typed in the customer-service system, sent from the club number
+    try {
+      const got = String(req.headers['x-cc-key'] || '');
+      if (CC_KEY.length < 16 || got.length !== CC_KEY.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(CC_KEY))) return jsonOut(res, 401, { error: 'unauthorized' });
+      let body = ''; for await (const c of req) { body += c; if (body.length > 20000) break; }
+      let b = {}; try { b = JSON.parse(body || '{}'); } catch (e) { return jsonOut(res, 400, { error: 'bad json' }); }
+      const text = String(b.text || '').trim().slice(0, 3500);
+      if (!text) return jsonOut(res, 400, { error: 'اكتب نص الرد' });
+      if (!sock || status !== 'connected') return jsonOut(res, 409, { error: 'رقم النادي غير متصل بواتساب الآن' });
+      let jid = /@(s\.whatsapp\.net|lid)$/.test(String(b.jid || '')) ? String(b.jid) : '';
+      if (!jid) {
+        const to = intlOf(b.phone); if (!to) return jsonOut(res, 400, { error: 'رقم غير صحيح' });
+        const [ok] = await sock.onWhatsApp(to);
+        if (!ok || !ok.exists) return jsonOut(res, 404, { error: 'هذا الرقم ليس عليه واتساب' });
+        jid = ok.jid || (to + '@s.whatsapp.net');
+      }
+      await reply(jid, text, { f: 'staff', by: String(b.by || 'موظف').slice(0, 60), phone: localPhone(String(b.phone || '')) });
+      S.paused[jid] = Date.now() + PAUSE_H * 3600e3; save();
+      const c = I.convs[jid]; if (c && c.status === 'new') { c.status = 'open'; saveI(); }
+      return jsonOut(res, 200, { ok: true });
+    } catch (e) { return jsonOut(res, 502, { error: 'تعذّر الإرسال: ' + String(e.message || e) }); }
+  }
   if (!keyOk(k)) { res.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('أضف ?key= وكلمة مرور لوحة الوكيل إلى الرابط'); }
   const back = () => { res.writeHead(303, { Location: '/?key=' + encodeURIComponent(k) }); res.end(); };
   if (req.method === 'POST') {

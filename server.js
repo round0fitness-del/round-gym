@@ -1154,6 +1154,22 @@ function schedPendingTick() {
   });
   set.schedPending = P; s.settings = set; db.rev++; changeLog = []; persist();
 }
+/* SCHED_SEED: a monthly timetable read from the club's Word file, queued once (same as importing it from the timetable page) */
+(function seedSched() {
+  const raw = String(process.env.SCHED_SEED || '').trim(); if (!raw) return;
+  let D; try { D = JSON.parse(raw); } catch (e) { console.log('SCHED_SEED غير صالح'); return; }
+  const s = st(), set = s.settings = s.settings || {}, sig = crypto.createHash('sha1').update(raw).digest('hex');
+  if (set.schedSeed === sig || !D || !Array.isArray(D.classes) || !/^\d{4}-\d{2}$/.test(D.month || '')) return;
+  s.trainers = s.trainers || [];
+  const trId = n => { n = String(n || '').trim(); if (!n) return ''; let t = s.trainers.find(x => { const a = String(x.name || '').replace(/كابتن\s*/, '').trim(); return a === n || a.split(' ')[0] === n; });
+    if (!t) { t = { id: 't' + crypto.randomBytes(5).toString('hex'), name: n, spec: '', phone: '', hidden: true }; s.trainers.push(t); } return t.id; };
+  const P = Object.assign({}, set.schedPending || {}), from = D.from || D.month + '-01';
+  ['adult', 'kids', 'martial'].forEach(prog => { const L = D.classes.filter(c => c.prog === prog); if (!L.length) return;
+    P[prog] = { month: D.month, from, classes: L.map(c => ({ id: 'c' + crypto.randomBytes(5).toString('hex'), prog, name: String(c.name).slice(0, 40), days: (c.days || []).map(Number).sort(), time: c.time, dur: +c.dur || 45, cap: prog === 'martial' ? 20 : 15, trainerId: trId(c.tr), lvl: prog === 'adult' ? (c.lvl || '') : '', clr: prog === 'adult' ? '' : (c.clr || ''), month: D.month })) }; });
+  set.schedPending = P; set.schedSeed = sig; db.rev++;
+  audit({ key: 'system', name: 'النظام', role: 'manager' }, 'استيراد جدول الشهر من ملف Word', D.month + ' · ' + D.classes.length + ' حصة', 'classes'); persist();
+  console.log('SCHED_SEED: جدول ' + D.month + ' · ' + D.classes.length + ' حصة · يُطبَّق من ' + from);
+})();
 try { schedPendingTick(); } catch (e) { console.error('schedule', e.message); }
 setInterval(() => { try { schedPendingTick(); } catch (e) { console.error('schedule', e.message); } }, 10 * 60e3).unref();
 setInterval(() => { try { reminderTick(); } catch (e) { console.error('reminders', e.message); } }, +process.env.REMINDER_MS || 5 * 60e3).unref();

@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>جولة اللياقة | الجداول والتواصل</title>
+<meta name="description" content="جداول حصص نادي جولة اللياقة، الشكاوى والاقتراحات، وقنوات التواصل.">
+<meta property="og:title" content="جولة اللياقة">
+<meta property="og:description" content="جداول الحصص، الشكاوى والاقتراحات، وقنوات التواصل.">
+<meta property="og:image" content="/icon.png">
+<meta name="theme-color" content="#121010">
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/png" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Readex+Pro:wght@500;600;700&display=swap">
+<style>
+/* One standalone page: timetables, complaints/suggestions, contact. No links to other pages of the site. */
+:root{
+  --ink:#121010; --paper:#FFFFFF; --sand:#F5F2EF; --line:#E6E0DB; --muted:#6B6460;
+  --red:#C8302A; --red-2:#9E211C; --red-soft:#FBE7E5; --good:#1B7F45; --good-soft:#E3F3E9;
+  --f-display:'Readex Pro','IBM Plex Sans Arabic',Tahoma,sans-serif;
+  --f-body:'IBM Plex Sans Arabic','Readex Pro',Tahoma,sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{overflow-x:clip}
+html{scroll-behavior:smooth;scroll-padding-top:70px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--sand);color:var(--ink);font:400 16px/1.7 var(--f-body);-webkit-font-smoothing:antialiased}
+img{max-width:100%;display:block}
+a{color:inherit}
+h1,h2,h3{font-family:var(--f-display);line-height:1.25;margin:0}
+p{margin:0}
+.wrap{max-width:760px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+
+/* header */
+.top{background:var(--ink);color:#fff;position:relative;overflow:hidden}
+.top::after{content:"";position:absolute;inset-inline-start:-60px;top:-40px;width:220px;height:320px;background:var(--red);transform:skewX(-24deg);opacity:.9}
+.top .wrap{position:relative;z-index:1;padding-top:22px;padding-bottom:26px}
+.logo{width:170px;height:auto}
+.top h1{font-size:clamp(24px,6vw,32px);margin-top:18px}
+.top p{color:#d9d3cf;margin-top:6px;font-size:15px}
+.quick{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:20px}
+.qb{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:76px;border-radius:16px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);color:#fff;text-decoration:none;font:600 14px var(--f-display);transition:background .2s}
+.qb:hover{background:rgba(255,255,255,.16)}
+.qb.wa{background:#1FA855;border-color:#1FA855}
+.qb.wa:hover{background:#178a45}
+
+/* in-page tabs */
+.tabs{position:sticky;top:0;z-index:20;background:rgba(245,242,239,.94);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.tabs .wrap{display:flex;gap:6px;padding-top:10px;padding-bottom:10px}
+.tabs a{flex:1;text-align:center;padding:9px 6px;border-radius:999px;text-decoration:none;font:600 14px var(--f-display);color:var(--muted)}
+.tabs a.on{background:var(--ink);color:#fff}
+
+section.card{background:var(--paper);border:1px solid var(--line);border-radius:22px;padding:20px 16px;margin:18px 0}
+.sh{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.sh .ic{width:38px;height:38px;border-radius:12px;background:var(--red-soft);color:var(--red);display:grid;place-items:center;flex:none}
+.sh h2{font-size:21px}
+.sub{color:var(--muted);font-size:14px;margin-bottom:16px}
+
+/* timetable */
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--sand);border-radius:14px;padding:4px}
+.seg button{border:0;background:none;padding:10px 4px;border-radius:11px;font:600 14px var(--f-display);color:var(--muted);cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--paper);color:var(--ink);box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.days{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:14px}
+.days button{border:1px solid var(--line);background:var(--paper);border-radius:12px;padding:8px 2px;font:600 13px var(--f-display);color:var(--ink);cursor:pointer;line-height:1.3}
+.days button small{display:block;font:500 10px var(--f-body);color:var(--muted)}
+.days button[aria-pressed="true"]{background:var(--red);border-color:var(--red);color:#fff}
+.days button[aria-pressed="true"] small{color:#fde3e1}
+.list{margin-top:14px;display:grid;gap:8px}
+.cls{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--paper)}
+.cls .tm{font:600 14px var(--f-display);direction:ltr;min-width:96px;text-align:center;background:var(--sand);border-radius:10px;padding:6px 4px;flex:none}
+.cls .nm{flex:1;min-width:0}
+.cls .nm b{display:block;font:600 16px var(--f-display)}
+.cls .nm span{font-size:13px;color:var(--muted);display:inline-flex;align-items:center;gap:6px}
+.dot{width:12px;height:12px;border-radius:50%;flex:none;display:inline-block}
+.empty{color:var(--muted);text-align:center;padding:22px 10px;border:1px dashed var(--line);border-radius:14px}
+.legend{display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.wk{margin-top:12px;text-align:center}
+.lnk{background:none;border:0;color:var(--red);font:600 14px var(--f-display);cursor:pointer;padding:6px}
+.gw{overflow-x:auto;margin-top:14px;border:1px solid var(--line);border-radius:14px}
+.gt{border-collapse:collapse;width:100%;min-width:620px;font-size:13px}
+.gt th,.gt td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:center;vertical-align:middle}
+.gt thead th{background:var(--ink);color:#fff;font:600 13px var(--f-display)}
+.gt tbody th{background:var(--sand);font:600 12px var(--f-display);white-space:nowrap}
+.gt td .c{display:flex;align-items:center;justify-content:center;gap:5px;font-weight:500}
+
+/* form */
+.type{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+.type label{position:relative;cursor:pointer}
+.type input{position:absolute;opacity:0;inset:0}
+.type span{display:flex;align-items:center;justify-content:center;gap:8px;min-height:50px;border:2px solid var(--line);border-radius:14px;font:600 15px var(--f-display);color:var(--muted)}
+.type input:checked+span{border-color:var(--red);color:var(--red);background:var(--red-soft)}
+.type input:focus-visible+span{outline:3px solid #f3b5b0;outline-offset:2px}
+.fld{display:block;margin-bottom:12px}
+.fld>span{display:block;font:600 14px var(--f-display);margin-bottom:6px}
+.fld input,.fld select,.fld textarea{width:100%;font:400 16px var(--f-body);color:var(--ink);background:var(--paper);border:1px solid #d6cec8;border-radius:12px;padding:12px 14px;min-height:50px}
+.fld textarea{min-height:130px;resize:vertical;line-height:1.7}
+.fld input:focus,.fld select:focus,.fld textarea:focus{outline:none;border-color:var(--red);box-shadow:0 0 0 3px var(--red-soft)}
+.hp{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;opacity:0}
+#ff{position:relative}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:52px;padding:0 24px;border-radius:999px;border:0;font:600 16px var(--f-display);text-decoration:none;cursor:pointer;width:100%;background:var(--red);color:#fff}
+.btn:hover{background:var(--red-2)}
+.btn[disabled]{opacity:.6;cursor:default}
+.msg{border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:14px}
+.msg.bad{background:var(--red-soft);color:var(--red-2)}
+.done{text-align:center;padding:16px 4px}
+.done .ok{width:64px;height:64px;border-radius:50%;background:var(--good-soft);color:var(--good);display:grid;place-items:center;margin:0 auto 12px}
+.done h3{font-size:20px}
+.done p{color:var(--muted);margin-top:6px}
+.done .lnk{margin-top:10px}
+.note{font-size:13px;color:var(--muted);margin-top:10px;text-align:center}
+
+/* contact */
+.crow{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);text-decoration:none}
+.crow:last-of-type{border-bottom:0}
+.crow i{width:42px;height:42px;border-radius:12px;background:var(--sand);display:grid;place-items:center;flex:none;color:var(--ink)}
+.crow b{display:block;font:600 15px var(--f-display)}
+.crow span{color:var(--muted);font-size:14px}
+.crow .go{margin-inline-start:auto;color:var(--muted);flex:none}
+.soc{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.soc a{display:inline-flex;align-items:center;gap:8px;padding:9px 14px;border-radius:999px;border:1px solid var(--line);text-decoration:none;font:600 14px var(--f-display)}
+.map{margin-top:14px;border-radius:16px;overflow:hidden;border:1px solid var(--line);height:240px;background:var(--sand)}
+.map iframe{width:100%;height:100%;border:0}
+footer{text-align:center;color:var(--muted);font-size:13px;padding:8px 16px 40px}
+.load{color:var(--muted);text-align:center;padding:20px}
+@media (max-width:380px){.cls .tm{min-width:84px;font-size:13px}.days button{font-size:12px}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+ <img class="logo" src="/brand/logo-light.png" alt="جولة اللياقة" width="300" height="100">
+ <h1 id="ttl">أهلاً بكِ في جولة اللياقة</h1>
+ <p>جداول الحصص، الشكاوى والاقتراحات، وطرق التواصل معنا.</p>
+ <div class="quick" id="quick"></div>
+</div></header>
+<nav class="tabs" aria-label="أقسام الصفحة"><div class="wrap">
+ <a href="#schedule" class="on">الجداول</a><a href="#feedback">شكوى أو اقتراح</a><a href="#contact">تواصلي معنا</a>
+</div></nav>
+<main class="wrap">
+ <section class="card" id="schedule" aria-labelledby="h-s">
+  <div class="sh"><span class="ic" data-i="cal"></span><h2 id="h-s">جدول الحصص</h2></div>
+  <p class="sub" id="month">الجدول الأسبوعي للحصص.</p>
+  <div id="sched"><p class="load">جارٍ تحميل الجدول…</p></div>
+ </section>
+ <section class="card" id="feedback" aria-labelledby="h-f">
+  <div class="sh"><span class="ic" data-i="msg"></span><h2 id="h-f">شكوى أو اقتراح</h2></div>
+  <p class="sub">رأيك يهمنا. تصل رسالتك لإدارة النادي مباشرة، ونتواصل معكِ على رقم جوالك.</p>
+  <div id="fbox"></div>
+ </section>
+ <section class="card" id="contact" aria-labelledby="h-c">
+  <div class="sh"><span class="ic" data-i="phone"></span><h2 id="h-c">تواصلي معنا</h2></div>
+  <div id="cbox"><p class="load">جارٍ التحميل…</p></div>
+ </section>
+</main>
+<footer id="ftr">جولة اللياقة</footer>
+<script>
+const $=(s,r=document)=>r.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const I={
+ cal:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/>',
+ msg:'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
+ phone:'<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
+ pin:'<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+ mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+ warn:'<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/>',
+ bulb:'<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.6 1 2.5h6c0-.9.2-1.7 1-2.5A6 6 0 0 0 12 3z"/>',
+ ok:'<path d="m5 12 5 5 9-10"/>',
+ out:'<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'
+};
+const ic=(n,s)=>'<svg width="'+(s||20)+'" height="'+(s||20)+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(I[n]||'')+'</svg>';
+const WA_IC='<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.6.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.4a.5.5 0 0 0 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .2-1.2c-.1-.1-.3-.2-.5-.3z"/></svg>';
+const SOC={
+ instagram:['إنستقرام','<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/>',h=>'https://instagram.com/'+h],
+ tiktok:['تيك توك','<path d="M14 3v11.5a3.5 3.5 0 1 1-3.5-3.5"/><path d="M14 3c.5 3 2.5 5 5.5 5"/>',h=>'https://www.tiktok.com/@'+h],
+ snapchat:['سناب شات','<path d="M12 3c3 0 5 2.2 5 5.2v2.3l2 .8-1.6 1.5c.8 1.7 2 2.7 3.6 3.2-1 .9-2.4.9-3.4 1.4-.4 1-1.5 1-2.6 1-1 0-1.8 1.6-3 1.6s-2-1.6-3-1.6c-1.1 0-2.2 0-2.6-1-1-.5-2.4-.5-3.4-1.4 1.6-.5 2.8-1.5 3.6-3.2L3 11.3l2-.8V8.2C5 5.2 9 3 12 3z"/>',h=>'https://www.snapchat.com/add/'+h],
+ x:['إكس','<path d="M4 4l16 16M20 4 4 20"/>',h=>'https://x.com/'+h]
+};
+const handle=v=>String(v||'').trim().replace(/^https?:\/\/[^/]+\/@?/,'').replace(/^@/,'').replace(/[/?#].*$/,'');
+const waNum=p=>{let x=String(p||'').replace(/\D/g,'');if(x.charAt(0)==='0')x='966'+x.slice(1);return x};
+const DOW=['الأحد','الإثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
+const WEEK=[6,0,1,2,3,4,5];
+const PROGS={adult:'الكبار',kids:'الأطفال',martial:'الفنون القتالية'};
+const LVL={low:['خفيف الشدة','#22B04B'],mid:['متوسط الشدة','#F7D84A'],high:['عالي الشدة','#EE1C25'],book:['كلاس يتطلب الحجز المسبق','#1D93B8'],fun:['كلاس ترفيهي','#C08BE8']};
+const MON=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+const FB_CAT=['الحصص والمواعيد','الخدمة والاستقبال','المدربات','النظافة','الأجهزة والمرافق','الاشتراكات والأسعار','أخرى'];
+const FALLBACK={phone:'0593880835',address:'الرانوناء - شارع الأمير سلطان - جوار مستوصف الهجرة'};
+const t12=t=>{let[h,m]=String(t||'0:0').split(':').map(Number);return (h%12||12)+':'+String(m).padStart(2,'0')};
+const endT=(t,du)=>{const p=String(t).split(':').map(Number),m=p[0]*60+p[1]+(+du||60);return t12(Math.floor(m/60)+':'+(m%60))};
+// today in Saudi time
+const ksaDay=()=>new Date(Date.now()+(new Date().getTimezoneOffset()+180)*60e3).getDay();
+let D=null,prog='',day=ksaDay(),week=false;
+
+document.querySelectorAll('[data-i]').forEach(e=>e.innerHTML=ic(e.dataset.i,20));
+
+function drawSched(){
+ const CLS=(D.classes||[]),ps=Object.keys(PROGS).filter(p=>CLS.some(c=>(c.prog||'adult')===p)),box=$('#sched');
+ if(!ps.length){box.innerHTML='<p class="empty">ينشر الجدول هنا قريباً.</p>';return}
+ if(ps.indexOf(prog)<0)prog=ps[0];
+ const CL=CLS.filter(c=>(c.prog||'adult')===prog),days=WEEK.filter(x=>x!==5||CL.some(c=>(c.days||[]).indexOf(5)>=0));
+ if(days.indexOf(day)<0)day=days[0];
+ const nm=D.lvlNames||{},lv=c=>prog==='adult'&&c.lvl&&LVL[c.lvl]?c.lvl:'';
+ let h='<div class="seg" role="group" aria-label="الجداول">'+ps.map(p=>'<button type="button" data-p="'+p+'" aria-pressed="'+(p===prog)+'">'+PROGS[p]+'</button>').join('')+'</div>';
+ if(!week){
+  const today=ksaDay();
+  h+='<div class="days" role="group" aria-label="اليوم" style="grid-template-columns:repeat('+days.length+',1fr)">'+days.map(x=>'<button type="button" data-d="'+x+'" aria-pressed="'+(x===day)+'">'+DOW[x].replace('ال','')+(x===today?'<small>اليوم</small>':'<small>&nbsp;</small>')+'</button>').join('')+'</div>';
+  const L=CL.filter(c=>(c.days||[]).indexOf(day)>=0).sort((a,b)=>a.time.localeCompare(b.time));
+  h+='<div class="list">'+(L.length?L.map(c=>{const k=lv(c);return '<div class="cls"><span class="tm">'+t12(c.time)+' - '+endT(c.time,c.dur)+'</span><div class="nm"><b>'+esc(c.name)+'</b>'+(k?'<span><i class="dot" style="background:'+LVL[k][1]+'"></i>'+esc(nm[k]||LVL[k][0])+'</span>':'<span>'+(+c.dur||60)+' دقيقة</span>')+'</div></div>'}).join(''):'<p class="empty">لا توجد حصص يوم '+DOW[day]+'.</p>')+'</div>';
+ }else{
+  const slots=[...new Set(CL.map(c=>c.time+'|'+(c.dur||60)))].sort().map(k=>{const[t,du]=k.split('|');return {t:t,du:+du}});
+  h+='<div class="gw"><table class="gt"><thead><tr><th>الوقت</th>'+days.map(x=>'<th>'+DOW[x]+'</th>').join('')+'</tr></thead><tbody>'+
+   slots.map(s=>'<tr><th><span dir="ltr">'+t12(s.t)+' - '+endT(s.t,s.du)+'</span></th>'+days.map(x=>{const L=CL.filter(c=>c.time===s.t&&(+c.dur||60)===s.du&&(c.days||[]).indexOf(x)>=0);
+    return '<td>'+(L.length?L.map(c=>{const k=lv(c);return '<div class="c">'+(k?'<i class="dot" style="background:'+LVL[k][1]+'"></i>':'')+esc(c.name)+'</div>'}).join(''):'<span style="color:#bbb">—</span>')+'</td>'}).join('')+'</tr>').join('')+'</tbody></table></div>';
+ }
+ h+='<div class="wk"><button type="button" class="lnk" data-w="1">'+(week?'عرض حسب اليوم':'عرض الأسبوع كاملاً')+'</button></div>';
+ if(prog==='adult'&&CL.some(c=>c.lvl))h+='<div class="legend"><b style="color:var(--ink)">شدة التمرين:</b>'+Object.keys(LVL).map(k=>'<span><i class="dot" style="background:'+LVL[k][1]+'"></i>'+esc(nm[k]||LVL[k][0])+'</span>').join('')+'</div>';
+ box.innerHTML=h;
+}
+$('#sched').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.p){prog=b.dataset.p;drawSched()}else if(b.dataset.d){day=+b.dataset.d;drawSched()}else if(b.dataset.w){week=!week;drawSched()}});
+
+function drawForm(){
+ $('#fbox').innerHTML='<form id="ff" novalidate><div class="type" role="radiogroup" aria-label="نوع الرسالة">'+
+  '<label><input type="radio" name="type" value="complaint" checked><span>'+ic('warn',18)+' شكوى</span></label>'+
+  '<label><input type="radio" name="type" value="suggestion"><span>'+ic('bulb',18)+' اقتراح</span></label></div>'+
+  '<label class="fld"><span>الاسم</span><input name="name" required maxlength="60" autocomplete="name"></label>'+
+  '<label class="fld"><span>رقم الجوال</span><input name="phone" required inputmode="tel" autocomplete="tel" dir="ltr" placeholder="05XXXXXXXX" maxlength="10"></label>'+
+  '<label class="fld"><span>الموضوع</span><select name="cat">'+FB_CAT.map(x=>'<option>'+esc(x)+'</option>').join('')+'</select></label>'+
+  '<label class="fld"><span id="tl">تفاصيل الشكوى</span><textarea name="text" required maxlength="2000" placeholder="ماذا حدث؟ ومتى؟"></textarea></label>'+
+  '<label class="hp" aria-hidden="true">لا تملئي هذا الحقل<input name="website" tabindex="-1" autocomplete="off"></label>'+
+  '<div id="fm" role="status"></div><button class="btn" type="submit" id="fgo">إرسال</button>'+
+  '<p class="note">لا نشارك بياناتك مع أي جهة، وتُستخدم فقط للرد عليكِ.</p></form>';
+ const f=$('#ff');
+ f.addEventListener('change',e=>{if(e.target.name==='type'){const s=e.target.value==='suggestion';$('#tl').textContent=s?'تفاصيل الاقتراح':'تفاصيل الشكوى';f.text.placeholder=s?'ما الذي تقترحينه؟':'ماذا حدث؟ ومتى؟'}});
+ f.addEventListener('submit',async e=>{e.preventDefault();
+  const d={type:f.type.value,name:f.name.value.trim(),phone:f.phone.value.replace(/[٠-٩]/g,c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/\D/g,''),cat:f.cat.value,text:f.text.value.trim(),website:f.website.value};
+  const bad=m=>{$('#fm').innerHTML='<p class="msg bad">'+esc(m)+'</p>'};
+  if(d.name.length<2)return bad('اكتبي اسمك');
+  if(!/^05\d{8}$/.test(d.phone))return bad('رقم الجوال غير صحيح، اكتبيه بهذا الشكل 05XXXXXXXX');
+  if(d.text.length<5)return bad('اكتبي التفاصيل');
+  const b=$('#fgo');b.disabled=true;b.textContent='جارٍ الإرسال…';$('#fm').innerHTML='';
+  try{const r=await fetch('/api/feedback',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'gym'},body:JSON.stringify(d)});const j=await r.json().catch(()=>({}));
+   if(!r.ok)throw new Error(j.error||'تعذّر الإرسال، حاولي مرة أخرى');
+   const s=d.type==='suggestion';
+   $('#fbox').innerHTML='<div class="done"><span class="ok">'+ic('ok',32)+'</span><h3>شكراً '+esc(d.name.split(' ')[0])+'، وصلتنا '+(s?'رسالتك':'شكواك')+'</h3><p>'+(s?'نقرأ كل اقتراح باهتمام.':'تتابعها الإدارة، ونتواصل معكِ على رقم جوالك.')+'</p><button type="button" class="lnk" id="again">إرسال رسالة أخرى</button></div>';
+   $('#again').onclick=drawForm;
+  }catch(er){bad(er.message||'تعذّر الإرسال، تحققي من الاتصال');b.disabled=false;b.textContent='إرسال'}
+ });
+}
+
+function drawContact(){
+ const c=(D.site&&D.site.contact)||{},phone=D.phone||FALLBACK.phone,addr=D.address||FALLBACK.address,mapQ=c.mapQuery||addr+' المدينة المنورة';
+ const wa='https://wa.me/'+waNum(phone)+'?text='+encodeURIComponent('مرحباً '+(D.gym||'جولة اللياقة')+'، ');
+ const mapUrl='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(mapQ);
+ $('#quick').innerHTML='<a class="qb" href="tel:'+esc(phone)+'">'+ic('phone',22)+'اتصال</a><a class="qb wa" href="'+esc(wa)+'" target="_blank" rel="noopener">'+WA_IC+'واتساب</a><a class="qb" href="'+esc(mapUrl)+'" target="_blank" rel="noopener">'+ic('pin',22)+'الموقع</a>';
+ const soc=Object.keys(SOC).filter(k=>handle(c[k]));
+ $('#cbox').innerHTML=
+  '<a class="crow" href="'+esc(wa)+'" target="_blank" rel="noopener"><i style="color:#1FA855">'+WA_IC+'</i><div><b>واتساب</b><span dir="ltr">'+esc(phone)+'</span></div><span class="go">'+ic('out',18)+'</span></a>'+
+  '<a class="crow" href="tel:'+esc(phone)+'"><i>'+ic('phone')+'</i><div><b>اتصال</b><span dir="ltr">'+esc(phone)+'</span></div><span class="go">'+ic('out',18)+'</span></a>'+
+  '<a class="crow" href="'+esc(mapUrl)+'" target="_blank" rel="noopener"><i>'+ic('pin')+'</i><div><b>العنوان</b><span>'+esc(addr)+'</span></div><span class="go">'+ic('out',18)+'</span></a>'+
+  (c.hours?'<div class="crow"><i>'+ic('clock')+'</i><div><b>أوقات العمل</b><span>'+esc(c.hours)+'</span></div></div>':'')+
+  (c.email?'<a class="crow" href="mailto:'+esc(c.email)+'"><i>'+ic('mail')+'</i><div><b>البريد</b><span>'+esc(c.email)+'</span></div></a>':'')+
+  (soc.length?'<div class="soc">'+soc.map(k=>'<a href="'+esc(SOC[k][2](handle(c[k])))+'" target="_blank" rel="noopener"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+SOC[k][1]+'</svg>'+SOC[k][0]+'</a>').join('')+'</div>':'')+
+  '<div class="map"><iframe title="موقع النادي على الخريطة" loading="lazy" referrerpolicy="no-referrer-when-downgrade" src="https://maps.google.com/maps?q='+encodeURIComponent(mapQ)+'&z=15&output=embed"></iframe></div>';
+ $('#ftr').textContent='© '+new Date().getFullYear()+' '+(D.legalName||D.gym||'جولة اللياقة');
+}
+
+// highlight the section tab while scrolling
+const tabs=[...document.querySelectorAll('.tabs a')];
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)tabs.forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+e.target.id))}),{rootMargin:'-45% 0px -50% 0px'});
+['schedule','feedback','contact'].forEach(id=>io.observe(document.getElementById(id)));
+
+drawForm();
+fetch('/api/site').then(r=>r.json()).then(j=>{D=j;
+ if(D.gym)$('#ttl').textContent='أهلاً بكِ في '+D.gym;
+ const mo=(D.classes||[]).map(c=>c.month).filter(Boolean).sort().pop();
+ if(mo)$('#month').textContent='الجدول الأسبوعي لشهر '+MON[+mo.slice(5)-1]+' '+mo.slice(0,4)+'.';
+ drawSched();drawContact();
+}).catch(()=>{D={classes:[]};$('#sched').innerHTML='<p class="empty">تعذّر تحميل الجدول. حدّثي الصفحة.</p>';drawContact()});
+</script>
+</body>
+</html>

@@ -597,6 +597,7 @@ function serveStatic(req, res) {
   let base = PUB;
   if (rel.startsWith('/uploads/')) { base = UPL; rel = rel.slice(8); }
   else if (rel === '/app' || rel.startsWith('/app/')) rel = '/index.html';
+  else if (rel === '/club' || rel === '/club/') rel = '/club.html';
   else if (rel === '/' || !path.extname(rel)) rel = '/site.html';
   const f = path.normalize(path.join(base, rel));
   if (!f.startsWith(base + path.sep)) { res.writeHead(403); return res.end(); }
@@ -797,7 +798,7 @@ async function api(req, res, route) {
       site: set.site || {},
       plans: (s.plans || []).filter(x => !x.archived && !x.hidden).map(x => pick(x, ['id', 'name', 'days', 'price'])),
       ptPlans: (s.ptPlans || []).filter(x => !x.archived).map(x => pick(x, ['id', 'name', 'sessions', 'validDays', 'price', 'service', 'fmt'])),
-      classes: (s.classes || []).map(x => ({ id: x.id, name: x.name, days: x.days || [], time: x.time, dur: x.dur, prog: x.prog || 'adult', lvl: x.lvl || '' })), lvlNames: set.lvlNames || {},
+      classes: (s.classes || []).map(x => ({ id: x.id, name: x.name, days: x.days || [], time: x.time, dur: x.dur, prog: x.prog || 'adult', lvl: x.lvl || '', month: x.month || '' })), lvlNames: set.lvlNames || {},
       trainers: (s.trainers || []).filter(x => !x.hidden).map(x => pick(x, ['id', 'name', 'spec'])),
       posts: livePosts(s, 'site').slice(0, 3).map(x => pick(x, POST_PUB)),
       events: livePosts(s, 'site').filter(x => x.ev).sort((a, b) => String(b.ev.date).localeCompare(String(a.ev.date))).slice(0, 6).map(x => pick(x, POST_PUB))
@@ -836,6 +837,28 @@ async function api(req, res, route) {
     db.rev++; changeLog.push({ rev: db.rev, c: 'leads', op: 'put', v: l });
     if (changeLog.length > LOG_MAX) changeLog = changeLog.slice(-LOG_MAX);
     persist();
+    return send(res, 200, { ok: true });
+  }
+  /* complaint or suggestion from the public club page (/club) — no login; lands in «الشكاوى والاقتراحات» */
+  if (route === 'feedback' && method === 'POST') {
+    if (limited('fbw:' + clientIp(req), 5, 3600e3)) throw httpErr(429, 'أرسلتِ رسائل كثيرة. حاولي لاحقاً أو تواصلي معنا على واتساب');
+    const b = await readBody(req, 8192);
+    const clean = (x, n) => String(x || '').replace(/[<>\u0000-\u0009\u000b-\u001f]/g, ' ').replace(/[ \t]+/g, ' ').trim().slice(0, n);
+    if (b.website) return send(res, 200, { ok: true });
+    const type = b.type === 'suggestion' ? 'suggestion' : 'complaint', name = clean(b.name, 60), phone = String(b.phone || '').replace(/\D/g, '');
+    const text = clean(b.text, 2000), cat = clean(b.cat, 40) || 'أخرى';
+    if (name.length < 2) throw httpErr(400, 'اكتبي اسمك');
+    if (!/^05\d{8}$/.test(phone)) throw httpErr(400, 'رقم الجوال غير صحيح، اكتبيه بهذا الشكل 05XXXXXXXX');
+    if (text.length < 5) throw httpErr(400, 'اكتبي التفاصيل');
+    const s = st(); s.fb = s.fb || [];
+    const m = (s.members || []).find(x => String(x.phone || '').replace(/\D/g, '') === phone);
+    const v = { id: 'fb' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), memberId: m ? m.id : '', type, cat, text, status: 'new', reply: '', name, phone, code: m ? (m.code || '') : '', at: new Date().toISOString(), web: true };
+    s.fb.push(v);
+    db.rev++; changeLog.push({ rev: db.rev, c: 'fb', op: 'put', v });
+    if (changeLog.length > LOG_MAX) changeLog = changeLog.slice(-LOG_MAX);
+    audit({ key: 'web', name: 'صفحة النادي', role: '' }, type === 'complaint' ? 'شكوى جديدة' : 'اقتراح جديد', name + ' · ' + cat + ' · من صفحة النادي', 'fb', v.id);
+    persist();
+    notify(managerKeys(), { title: type === 'complaint' ? 'شكوى جديدة' : 'اقتراح جديد', body: name + ' · ' + cat, url: '/app#feedback', tag: 'fb' }).catch(() => {});
     return send(res, 200, { ok: true });
   }
   if (route === 'upload' && method === 'POST') {

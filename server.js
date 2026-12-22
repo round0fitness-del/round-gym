@@ -119,13 +119,16 @@ const findTrainer = id => (st().trainers || []).find(t => t.id === id);
 const findMember = id => (st().members || []).find(m => m.id === id);
 const normPhone = p => String(p || '').replace(/\D/g, '');
 
+// complaints and suggestions: only the main admin and the accounts the main admin allows (marketing management)
+const seesFb = u => !!u && (u.id === 'admin' || u.fb === true);
+const fbKeys = () => db.users.filter(seesFb).map(u => 'u:' + u.id);
 function principal(s) {
   // returns {role, ref, name} for a valid session, else null
   if (!s) return null;
   if (s.k === 'u') {
     const u = db.users.find(x => x.id === s.id);
     if (!u || (u.pv || 0) !== s.pv) return null;
-    return { role: u.role, ref: '', name: u.name || u.username, key: 'u:' + u.id };
+    return { role: u.role, ref: '', name: u.name || u.username, key: 'u:' + u.id, fb: seesFb(u) };
   }
   const c = db.creds[s.k + ':' + s.id];
   if (!c || (c.pv || 0) !== s.pv) return null;
@@ -265,10 +268,10 @@ const stripPt = x => { const o = Object.assign({}, x); PT_PRIVATE.forEach(k => d
 const pick = (o, keys) => { const r = {}; keys.forEach(k => { if (o[k] !== undefined) r[k] = o[k]; }); return r; };
 function viewFor(p) {
   const s = st();
-  if (p.role === 'manager') return s;
+  if (p.role === 'manager') { if (p.fb) return s; const o = Object.assign({}, s); delete o.fb; return o; }
   if (p.role === 'reception' || p.role === 'accountant') {
     const o = Object.assign({}, s);
-    HIDDEN[p.role].forEach(k => delete o[k]); delete o.clock;
+    HIDDEN[p.role].forEach(k => { if (k !== 'fb' || !p.fb) delete o[k]; }); delete o.clock;
     o.settings = Object.assign({}, s.settings || {}); delete o.settings.pin;
     if (p.role === 'accountant') o.members = (s.members || []).map(m => pick(m, ['id', 'code', 'name', 'phone', 'gender', 'trainerId', 'joined']));
     if (o.ptSess) o.ptSess = o.ptSess.map(stripPt);
@@ -379,6 +382,7 @@ function clockSummary(p) {
 /* ---------------- sync ---------------- */
 function canWrite(p, c, oldV, newV) {
   const r = p.role;
+  if (c === 'fb' && OFFICE.indexOf(r) >= 0) return !!p.fb;
   if (r === 'manager') return true;
   if (r === 'reception') {
     if (['exp', 'cash', 'plans', 'trainers', 'pt', 'ptPlans', 'jrnl', 'periods', 'budget', 'comms', 'ptTpl', 'treq', 'coa', 'fsruns', 'fb', 'posts', 'offers'].indexOf(c) >= 0) return false;
@@ -789,7 +793,7 @@ async function api(req, res, route) {
     if (!tok) throw httpErr(401, 'اسم المستخدم أو رقم الجوال أو كلمة المرور غير صحيحة');
     tok.exp = Date.now() + 30 * 86400e3;
     const who = principal(tok);
-    return send(res, 200, { role: who.role, ref: who.ref, name: who.name, key: who.key, rev: db.rev }, { 'Set-Cookie': sessCookie(req, sign(tok), 30 * 86400) });
+    return send(res, 200, { role: who.role, ref: who.ref, name: who.name, key: who.key, fb: !!who.fb, rev: db.rev }, { 'Set-Cookie': sessCookie(req, sign(tok), 30 * 86400) });
   }
   if (route === 'site' && method === 'GET') {
     const s = st(), set = s.settings || {}, tn = id => { const t = (s.trainers || []).find(x => x.id === id); return t ? t.name : ''; };
@@ -858,7 +862,7 @@ async function api(req, res, route) {
     if (changeLog.length > LOG_MAX) changeLog = changeLog.slice(-LOG_MAX);
     audit({ key: 'web', name: 'صفحة النادي', role: '' }, type === 'complaint' ? 'شكوى جديدة' : 'اقتراح جديد', name + ' · ' + cat + ' · من صفحة النادي', 'fb', v.id);
     persist();
-    notify(managerKeys(), { title: type === 'complaint' ? 'شكوى جديدة' : 'اقتراح جديد', body: name + ' · ' + cat, url: '/app#feedback', tag: 'fb' }).catch(() => {});
+    notify(fbKeys(), { title: type === 'complaint' ? 'شكوى جديدة' : 'اقتراح جديد', body: name + ' · ' + cat, url: '/app#feedback', tag: 'fb' }).catch(() => {});
     return send(res, 200, { ok: true });
   }
   if (route === 'upload' && method === 'POST') {
@@ -1003,17 +1007,17 @@ async function api(req, res, route) {
     return send(res, 200, { ok: true, removed: n, backup: path.basename(bak), kept: s.members.length });
   }
   if (route === 'logout' && method === 'POST') return send(res, 200, { ok: true }, { 'Set-Cookie': sessCookie(req, '', 0) });
-  if (route === 'me') { need(); return send(res, 200, { role: p.role, ref: p.ref, name: p.name, key: p.key, rev: db.rev }); }
+  if (route === 'me') { need(); return send(res, 200, { role: p.role, ref: p.ref, name: p.name, key: p.key, fb: !!p.fb, rev: db.rev }); }
   if (route === 'rev') { need(); return send(res, 200, { rev: db.rev }); }
   if (route === 'state') { need(); return send(res, 200, { rev: db.rev, state: viewFor(p), warn: NO_DISK && p.role === 'manager' ? 'لا يوجد قرص دائم مربوط بالخادم، وستُحذف البيانات عند أي تحديث. اربط Volume بالخدمة من لوحة الاستضافة قبل إدخال بيانات حقيقية.' : '' }); }
   if (route === 'changes') {
     need(OFFICE);
     const since = +new URL(req.url, 'http://x').searchParams.get('since') || 0;
     if (!changeLog.length || since < changeLog[0].rev - 1) return send(res, 200, { full: true, rev: db.rev });
-    let ch = changeLog.filter(e => e.rev > since);
+    let ch = changeLog.filter(e => e.rev > since && (e.c !== 'fb' || p.fb));
     if (p.role !== 'manager') {
       const hide = HIDDEN[p.role] || [];
-      ch = ch.filter(e => hide.indexOf(e.c) < 0).map(e => {
+      ch = ch.filter(e => e.c === 'fb' || hide.indexOf(e.c) < 0).map(e => {
         if (e.c === 'settings') return Object.assign({}, e, { v: Object.assign({}, e.v, { pin: undefined }) });
         if (p.role === 'accountant' && e.c === 'members' && e.v) return Object.assign({}, e, { v: pick(e.v, ['id', 'code', 'name', 'phone', 'gender', 'trainerId', 'joined']) });
         if (e.c === 'ptSess' && e.v) return Object.assign({}, e, { v: stripPt(e.v) });
@@ -1063,9 +1067,17 @@ async function api(req, res, route) {
   }
   if (route === 'users') {
     need(['manager']);
-    if (method === 'GET') return send(res, 200, { users: db.users.map(u => ({ id: u.id, username: u.username, name: u.name, role: u.role, main: u.id === 'admin' })) });
-    const b = await readBody(req, 4096);
-    if (b.action === 'create') {
+    if (method === 'GET') return send(res, 200, { users: db.users.map(u => ({ id: u.id, username: u.username, name: u.name, role: u.role, main: u.id === 'admin', fb: seesFb(u) })), canFb: p.key === 'u:admin' });
+    const b = await readBody(req, 4096), isMain = p.key === 'u:admin';
+    if (['delete', 'role', 'password'].indexOf(b.action) >= 0 && !isMain && seesFb(db.users.find(u => u.id === b.id)) && b.id !== 'admin') throw httpErr(403, 'هذا الحساب يطّلع على الشكاوى والاقتراحات، ولا يعدّله إلا الأدمن الرئيسي');
+    if (b.action === 'fb') {
+      if (!isMain) throw httpErr(403, 'الأدمن الرئيسي وحده يحدد من يطّلع على الشكاوى والاقتراحات');
+      const u = db.users.find(x => x.id === b.id);
+      if (!u || u.id === 'admin') throw httpErr(400, 'طلب غير صالح');
+      u.fb = b.on === true;
+      audit(p, u.fb ? 'السماح بالاطلاع على الشكاوى والاقتراحات' : 'إيقاف الاطلاع على الشكاوى والاقتراحات', (u.name || u.username) + ' · ' + u.username, 'users');
+      db.rev++; changeLog = [];   // every open device reloads what it may see
+    } else if (b.action === 'create') {
       const un = String(b.username || '').trim().toLowerCase(), pw = String(b.password || '');
       if (!/^[a-z0-9._-]{3,32}$/.test(un)) throw httpErr(400, 'اسم المستخدم بالإنجليزية والأرقام فقط، من 3 إلى 32 حرفاً');
       if (db.users.some(u => u.username === un)) throw httpErr(400, 'اسم المستخدم مستخدم من قبل');
@@ -1099,13 +1111,14 @@ async function api(req, res, route) {
   if (route === 'audit') {
     need(['manager']);
     const lim = Math.min(5000, +new URL(req.url, 'http://x').searchParams.get('limit') || 1000);
-    return send(res, 200, { total: db.audit.length, items: db.audit.slice(-lim).reverse() });
+    const items = p.fb ? db.audit : db.audit.filter(x => x.c !== 'fb');
+    return send(res, 200, { total: items.length, items: items.slice(-lim).reverse() });
   }
   if (route === 'backup') {
     need(['manager']);
     const day = new Date().toISOString().slice(0, 10);
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="round-gym-backup-' + day + '.json"', 'Cache-Control': 'no-store' });
-    return res.end(JSON.stringify({ exportedAt: new Date().toISOString(), rev: db.rev, state: db.state }, null, 1));
+    return res.end(JSON.stringify({ exportedAt: new Date().toISOString(), rev: db.rev, state: viewFor(p) }, null, 1));
   }
   throw httpErr(404, 'غير موجود');
 }
@@ -1140,7 +1153,7 @@ function pushHooks(p, hooks) {
   hooks.forEach(([c, old, v]) => {
     if (!v) return;
     if (c === 'posts' && v.status === 'published' && v.notify && v.app !== false && (!old || old.status !== 'published') && !db.pushSent['post' + v.id] && (!v.pubAt || v.pubAt <= new Date().toISOString())) { db.pushSent['post' + v.id] = Date.now() + 365 * 864e5; persist(); notify([...new Set(db.push.map(x => x.pk).filter(k => /^[mt]:/.test(k)))], { title: 'مقال جديد في المدونة', body: v.title, url: '/app#news', tag: 'post-' + v.id }); }
-    if (c === 'fb' && !old) notify(managerKeys(), { title: v.type === 'complaint' ? 'شكوى جديدة' : 'اقتراح جديد', body: (v.name || '') + ' · ' + (v.cat || ''), url: '/app#feedback', tag: 'fb' });
+    if (c === 'fb' && !old) notify(fbKeys(), { title: v.type === 'complaint' ? 'شكوى جديدة' : 'اقتراح جديد', body: (v.name || '') + ' · ' + (v.cat || ''), url: '/app#feedback', tag: 'fb' });
     if (c === 'fb' && old && v.reply && v.reply !== old.reply) notify(['m:' + v.memberId], { title: 'تم الرد على ' + (v.type === 'complaint' ? 'شكواك' : 'اقتراحك'), body: String(v.reply).slice(0, 140), url: '/app#home', tag: 'fb-' + v.id });
     if (c === 'treq' && !old) notify(managerKeys(), { title: 'طلب جديد من مدربة', body: mTr(v.trainerId) + ' · ' + ({ leave: 'إجازة', avail: 'تعديل أوقات العمل', fix: 'تصحيح رصيد' })[v.type], url: '/app#coach', tag: 'treq' });
     if (c === 'treq' && old && old.status !== v.status) notify(['t:' + v.trainerId], { title: v.status === 'approved' ? 'اعتُمد طلبك' : 'رُفض طلبك', body: ({ leave: 'طلب الإجازة', avail: 'تعديل أوقات العمل', fix: 'تصحيح الرصيد' })[v.type] + (v.reply ? ' · ' + v.reply : ''), url: '/app#coach', tag: 'treq-' + v.id });

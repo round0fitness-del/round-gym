@@ -1231,6 +1231,19 @@ setInterval(() => { try { reminderTick(); } catch (e) { console.error('reminders
   hit.filter(u => u.role !== 'manager').forEach(u => { audit(null, 'تغيير صلاحية موظف', (u.name || u.username) + ' · ← مدير (كل الصلاحيات)', 'users'); u.role = 'manager'; });
   if (hit.length) persist();
 })();
+/* FB_GRANT: let one staff account (name or username) see complaints and suggestions; applied once, then the main admin controls it from the settings page */
+(function grantFb() {
+  const w = String(process.env.FB_GRANT || '').trim().toLowerCase();
+  if (!w || db.fbGrant === w) return;
+  const nm = u => String(u.name || '').trim().toLowerCase(), staff = db.users.filter(u => u.id !== 'admin');
+  let hit = staff.filter(u => String(u.username || '').toLowerCase() === w);
+  if (!hit.length) hit = staff.filter(u => nm(u) === w);
+  if (!hit.length) hit = staff.filter(u => nm(u).split(/\s+/).indexOf(w) >= 0);
+  if (hit.length !== 1) { console.log('FB_GRANT: ' + (hit.length ? 'أكثر من حساب مطابق' : 'لا يوجد حساب مطابق') + ' · الحسابات: ' + staff.map(u => (u.name || '') + '/' + u.username + '/' + u.role).join('، ')); return; }
+  const u = hit[0]; u.fb = true; db.fbGrant = w;
+  audit(null, 'السماح بالاطلاع على الشكاوى والاقتراحات', (u.name || u.username) + ' · ' + u.username, 'users');
+  persist(); console.log('FB_GRANT: ' + (u.name || u.username) + ' (' + u.username + ') ' + u.role + ' ← الشكاوى والاقتراحات');
+})();
 /* one-time import of the club's previous Excel income file (kept in the INCOME_SEED variable, not in the code) */
 (function seedIncome() {
   let D; try { D = Object.assign({}, JSON.parse(process.env.INCOME_SEED || '{}'), JSON.parse(process.env.INCOME_SEED_2 || '{}')); } catch (e) { console.log('INCOME_SEED غير صالح'); return; }

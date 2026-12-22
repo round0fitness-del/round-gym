@@ -3154,7 +3154,7 @@ function pagePT(){
 }
 
 /* ===== member home ===== */
-const offersList=()=>String(S.settings.offers||'').split('\n').map(l=>l.split('|').map(x=>x.trim())).filter(a=>a[0]).map(a=>({title:a[0],text:a[1]||'',until:/^\d{4}-\d{2}-\d{2}$/.test(a[2]||'')?a[2]:''})).concat(((S.settings.site||{}).offers||[]).filter(o=>o&&o.title).map(o=>({title:o.title,text:o.text||'',until:o.until||''}))).filter(o=>!o.until||o.until>=TODAY());
+const offersList=()=>String(S.settings.offers||'').split('\n').map(l=>l.split('|').map(x=>x.trim())).filter(a=>a[0]).map(a=>({title:a[0],text:a[1]||'',until:/^\d{4}-\d{2}-\d{2}$/.test(a[2]||'')?a[2]:''})).concat(((S.settings.site||{}).offers||[]).filter(o=>o&&o.title&&o.on!==false).map(o=>({title:o.title,text:o.text||'',until:o.until||''}))).filter(o=>!o.until||o.until>=TODAY());
 const clubWa=txt=>S.settings.phone?waTo(S.settings.phone,txt):'';
 function classStartsAt(c,d){return new Date(d+'T'+c.time+':00')}
 function pageHome(){
@@ -3338,11 +3338,11 @@ function pageSite(){
   '<p class="note full">جوال النادي: <b class="ltr">'+esc(set.phone||'غير محدد')+'</b> · العنوان: '+esc(set.address||'غير محدد')+' · '+(isManager()?'<a href="#settings">تعديلها من الإعدادات</a>':'')+'</p></div>')+
  list('hero','الشرائح الرئيسية','أول ما يراه الزائر. بدون صورة تظهر الشريحة بتصميم الهوية. الأفضل صورة عرضية 1920×1080.',(p,x)=>tx(p+'.title','العنوان الكبير','','full')+ta(p+'.sub','النص التوضيحي',2)+tx(p+'.btn','نص الزر')+'<label class="fld"><span>الزر ينقل إلى</span><select data-sp="'+p+'.link">'+[['#join','نموذج الزيارة التجريبية'],['#pricing','الباقات'],['#programs','البرامج'],['#schedule','جدول الحصص'],['#offers','العروض'],['#contact','التواصل'],['/app','تسجيل الدخول']].map(o=>'<option value="'+o[0]+'"'+(x.link===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></label>'+img(p+'.img','صورة الخلفية','full'),6)+
  list('values','بطاقات المميزات','ثلاث بطاقات قصيرة تحت الشرائح.',(p,x)=>'<label class="fld"><span>الأيقونة</span><select data-sp="'+p+'.icon">'+SITE_ICONS.map(o=>'<option value="'+o[0]+'"'+(x.icon===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></label>'+tx(p+'.title','العنوان')+ta(p+'.text','النص',2),4)+
- list('offers','العروض','تظهر في الموقع وفي صفحة المتدرب، وتختفي تلقائياً بعد تاريخ الانتهاء.',(p,x)=>tx(p+'.title','عنوان العرض')+tx(p+'.until','ينتهي في','type="date"')+ta(p+'.text','تفاصيل العرض',2)+tx(p+'.btn','نص الزر')+img(p+'.img','صورة العرض (اختياري)'),8)+
+ list('offers','العروض','فعّل العروض التي تريد إظهارها فقط. العرض المفعّل يظهر في الموقع وفي صفحة المتدرب، ويختفي تلقائياً بعد تاريخ الانتهاء.',(p,x)=>'<label class="chk fld full"><input type="checkbox" data-spb="'+p+'.on"'+(x.on!==false?' checked':'')+'> <b>مفعّل</b> (يظهر للزوار والمشتركين)</label>'+tx(p+'.title','عنوان العرض')+tx(p+'.until','ينتهي في','type="date"')+ta(p+'.text','تفاصيل العرض',2)+tx(p+'.btn','نص الزر')+img(p+'.img','صورة العرض (اختياري)'),8)+
  list('programs','البرامج','الخدمات التي يقدمها النادي.',(p,x)=>tx(p+'.title','اسم البرنامج')+tx(p+'.tag','الوسم','placeholder="للكبار، للأطفال، للجميع"')+ta(p+'.text','الوصف',2)+img(p+'.img','الصورة','full'),10)+
  sec('pricing','الباقات والأسعار','الأسعار تُسحب من باقات الاشتراك في النظام. أي تعديل للسعر هناك يظهر في الموقع خلال دقيقة.','<div class="fm">'+tx('pricing.title','عنوان القسم','','full')+ta('pricing.note','ملاحظة أسفل الباقات (مثل التقسيط)',2)+
   '<label class="fld"><span>الباقة المميزة («الأكثر طلباً»)</span><select data-sp="pricing.featured"><option value="">تلقائي</option>'+plans.map(p=>'<option value="'+p.id+'"'+(c.pricing.featured===p.id?' selected':'')+'>'+esc(p.name)+' · '+money(p.price)+'</option>').join('')+'</select></label>'+
-  '<label class="chk fld"><input type="checkbox" data-spb="pricing.showPT"'+(c.pricing.showPT!==false?' checked':'')+'> عرض باقات التدريب الشخصي</label></div>')+
+  '<label class="chk fld"><input type="checkbox" data-spb="pricing.showPT"'+(c.pricing.showPT!==false?' checked':'')+'> عرض باقات التدريب الشخصي</label></div>'+sitePlanPick(c))+
  sec('schedule','جدول الحصص','يُعرض الجدول الأسبوعي من صفحة «جدول الحصص» مباشرة.','<p class="note" style="padding:0 20px 16px">'+(S.classes||[]).length+' حصة أسبوعية في الجدول حالياً. <a href="#classes">إدارة الحصص</a></p>')+
  sec('trainers','المدربون','الأسماء والتخصصات من صفحة المدربين. أضف صورة لكل مدرب (يُفضّل صورة طولية).','<div class="fm">'+((S.trainers||[]).map(t=>img('trainerPhotos.'+t.id,esc(t.name)+' · '+esc(t.spec||''))).join('')||'<p class="note full">لا يوجد مدربون بعد.</p>')+'</div>')+
  sec('gallery','معرض الصور','حتى 7 صور من داخل النادي. الصورة الأولى تظهر بحجم أكبر.','<div class="fm">'+(c.gallery||[]).map((u,i)=>img('gallery.'+i,'صورة '+(i+1))).join('')+((c.gallery||[]).length<7?'<div class="fld"><span>إضافة صورة</span><label class="btn">'+ic('plus',15)+' رفع صورة<input type="file" accept="image/png,image/jpeg,image/webp" data-up="gallery.'+(c.gallery||[]).length+'" hidden></label></div>':'')+'</div>')+
@@ -3368,6 +3368,13 @@ async function siteUpload(input){
  try{const data=await resizeImage(f,path.indexOf('trainerPhotos')===0?1000:1920);const r=await api('upload',{method:'POST',body:{data:data}});
   spSet(path,r.url);render();toast('تم رفع الصورة. اضغط «حفظ ونشر» لتظهر في الموقع')}catch(e){toast(e.message||'تعذّر رفع الصورة')}
 }
+/* choose which packages the public website shows; selling them inside the system is not affected */
+function sitePlanPick(c){
+ const off=c.pricing.hide||[],grp=(t,L)=>L.length?'<p class="full" style="margin:6px 0 0"><b>'+t+'</b></p>'+L.map(p=>'<label class="chk fld"><input type="checkbox" data-splan="'+esc(p.id)+'"'+(off.indexOf(p.id)<0?' checked':'')+'> '+esc(p.name)+' · '+money(p.price)+'</label>').join(''):'';
+ const a=(S.plans||[]).filter(p=>!p.archived&&!p.hidden),b=(S.ptPlans||[]).filter(p=>!p.archived);
+ return a.length+b.length?'<div class="fm" id="splans"><p class="note full">اختر الباقات التي تظهر في الموقع. إخفاء الباقة هنا لا يوقف بيعها في النظام.</p><div class="acts full">'+btn('sitePlansAll','تفعيل الكل','sm','data-k="1"')+btn('sitePlansAll','إيقاف الكل','sm','data-k="0"')+'</div>'+grp('باقات الاشتراك',a)+grp('باقات الجلسات',b)+'</div>':'';
+}
+document.addEventListener('change',e=>{const t=e.target;if(!t.dataset||!t.dataset.splan)return;const h=(siteDraft().pricing.hide||[]).filter(x=>x!==t.dataset.splan);if(!t.checked)h.push(t.dataset.splan);spSet('pricing.hide',h)});
 function siteCommit(){
  const c=clone(siteDraft());
  ['hero','values','offers','programs','reviews'].forEach(k=>{c[k]=(c[k]||[]).filter(x=>(x.title||x.name||x.text||'').trim())});
@@ -3377,6 +3384,7 @@ function siteCommit(){
 }
 Object.assign(ACT,{
  siteSave:()=>siteCommit(),
+ sitePlansAll:d=>{const on=d.k==='1';document.querySelectorAll('[data-splan]').forEach(x=>{x.checked=on});spSet('pricing.hide',on?[]:[...document.querySelectorAll('[data-splan]')].map(x=>x.dataset.splan))},
  siteReset:()=>{U.siteDraft=null;U.siteDirty=false;render();toast('تم التراجع عن التعديلات غير المحفوظة')},
  siteAdd:d=>{const L=siteDraft()[d.k]=siteDraft()[d.k]||[];L.push(clone(SITE_NEW[d.k]));U.siteDirty=true;render();const it=document.querySelectorAll('#ss-'+d.k+' .sl-item');const last=it[it.length-1];if(last){last.scrollIntoView({block:'center'});const i=last.querySelector('input,textarea');if(i)i.focus()}},
  siteDel:d=>{const L=siteDraft()[d.k];if(!L)return;L.splice(+d.i,1);U.siteDirty=true;render()},

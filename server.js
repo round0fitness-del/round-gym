@@ -797,11 +797,15 @@ async function api(req, res, route) {
   }
   if (route === 'site' && method === 'GET') {
     const s = st(), set = s.settings || {}, tn = id => { const t = (s.trainers || []).find(x => x.id === id); return t ? t.name : ''; };
+    // only the offers and packages switched on in the website editor leave the server
+    const off = new Set(((set.site || {}).pricing || {}).hide || []), site = Object.assign({}, set.site || {});
+    if (Array.isArray(site.offers)) site.offers = site.offers.filter(x => x && x.on !== false);
+    if (site.pricing) { site.pricing = Object.assign({}, site.pricing); delete site.pricing.hide; }
     return send(res, 200, {
       gym: set.gym || 'جولة اللياقة', phone: set.phone || '', address: set.address || '', legalName: set.legalName || '', crNo: set.crNo || '', vatNo: set.vatNo || '',
-      site: set.site || {},
-      plans: (s.plans || []).filter(x => !x.archived && !x.hidden).map(x => pick(x, ['id', 'name', 'days', 'price'])),
-      ptPlans: (s.ptPlans || []).filter(x => !x.archived).map(x => pick(x, ['id', 'name', 'sessions', 'validDays', 'price', 'service', 'fmt'])),
+      site,
+      plans: (s.plans || []).filter(x => !x.archived && !x.hidden && !off.has(x.id)).map(x => pick(x, ['id', 'name', 'days', 'price'])),
+      ptPlans: (s.ptPlans || []).filter(x => !x.archived && !off.has(x.id)).map(x => pick(x, ['id', 'name', 'sessions', 'validDays', 'price', 'service', 'fmt'])),
       classes: (s.classes || []).map(x => ({ id: x.id, name: x.name, days: x.days || [], time: x.time, dur: x.dur, prog: x.prog || 'adult', lvl: x.lvl || '', month: x.month || '' })), lvlNames: set.lvlNames || {},
       trainers: (s.trainers || []).filter(x => !x.hidden).map(x => pick(x, ['id', 'name', 'spec'])),
       posts: livePosts(s, 'site').slice(0, 3).map(x => pick(x, POST_PUB)),

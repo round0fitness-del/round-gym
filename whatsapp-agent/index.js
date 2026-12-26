@@ -48,7 +48,16 @@ fs.mkdirSync(AUTH, { recursive: true });
 let S = { enabled: true, chats: {}, paused: {}, reminded: {}, stats: { in: 0, out: 0, booked: 0, leads: 0 }, log: [] };
 try { S = Object.assign(S, JSON.parse(fs.readFileSync(STATE_F, 'utf8'))); } catch (e) { }
 let saveT = null;
-const save = () => { if (saveT) return; saveT = setTimeout(() => { saveT = null; const t = STATE_F + '.tmp'; fs.writeFileSync(t, JSON.stringify(S)); fs.renameSync(t, STATE_F); }, 500); };
+// a full disk must never stop the agent: report the failure, free space and carry on
+let trimMedia = () => { };
+function writeSafe(file, obj) {
+  const t = file + '.tmp', put = () => { fs.writeFileSync(t, JSON.stringify(obj)); fs.renameSync(t, file); };
+  try { put(); } catch (e) {
+    console.error('save failed', path.basename(file), e.code || e.message);
+    try { fs.rmSync(t, { force: true }); trimMedia(); put(); } catch (e2) { console.error('save failed again', e2.code || e2.message); }
+  }
+}
+const save = () => { if (saveT) return; saveT = setTimeout(() => { saveT = null; writeSafe(STATE_F, S); }, 500); };
 const logEv = (txt) => { S.log.push({ t: new Date().toISOString(), txt: String(txt).slice(0, 200) }); if (S.log.length > 200) S.log = S.log.slice(-200); save(); console.log(txt); };
 // drop old conversations once a day
 setInterval(() => {
@@ -66,7 +75,7 @@ const CATS = ['استفسار اشتراك جديد', 'تدريب شخصي', 'ب
 let I = { convs: {} };
 try { I = Object.assign(I, JSON.parse(fs.readFileSync(INBOX_F, 'utf8'))); } catch (e) { }
 let saveIT = null;
-const saveI = () => { if (saveIT) return; saveIT = setTimeout(() => { saveIT = null; const t = INBOX_F + '.tmp'; fs.writeFileSync(t, JSON.stringify(I)); fs.renameSync(t, INBOX_F); }, 1500); };
+const saveI = () => { if (saveIT) return; saveIT = setTimeout(() => { saveIT = null; writeSafe(INBOX_F, I); }, 1500); };
 function convOf(jid, meta) {
   let c = I.convs[jid];
   if (!c) c = I.convs[jid] = { jid, phone: '', name: '', msgs: [], at: 0, status: 'new', note: '', ai: null, aiN: 0 };
@@ -310,10 +319,19 @@ function grabMedia(msg) {
     .catch(e => { md.err = 1; saveI(); console.error('media', e.message); });
   return md;
 }
-setInterval(() => {
-  const old = Date.now() - 60 * 864e5;
-  try { fs.readdirSync(MEDIA).forEach(f => { const p = path.join(MEDIA, f); if (fs.statSync(p).mtimeMs < old) fs.unlinkSync(p); }); } catch (e) { }
-}, 864e5).unref();
+// keep files for 60 days at most, and never let them fill the disk: oldest files go first
+const MEDIA_TOTAL = (+process.env.MEDIA_TOTAL_MB || 300) * 1e6;
+trimMedia = () => {
+  try {
+    const old = Date.now() - 60 * 864e5;
+    const files = fs.readdirSync(MEDIA).map(f => { const p = path.join(MEDIA, f), st = fs.statSync(p); return { p, size: st.size, at: st.mtimeMs }; }).sort((a, b) => a.at - b.at);
+    let total = files.reduce((n, f) => n + f.size, 0), n = 0; const before = total;
+    for (const f of files) { if (f.at >= old && total <= MEDIA_TOTAL) break; fs.unlinkSync(f.p); total -= f.size; n++; }
+    console.log('media: ' + files.length + ' files ' + Math.round(before / 1e6) + 'MB, removed ' + n + ', now ' + Math.round(total / 1e6) + 'MB');
+  } catch (e) { console.error('media trim', e.message); }
+};
+trimMedia();
+setInterval(trimMedia, 3600e3).unref();
 
 /* ---------------- gym system ---------------- */
 async function gym(route, body) {

@@ -349,7 +349,27 @@ function diskReport() {
     Object.entries(g).sort((a, b) => b[1].k - a[1].k).slice(0, 14).forEach(([k, r]) => console.log('disk: ' + k + ' files=' + r.n + ' size=' + (r.b / 1e6).toFixed(1) + 'MB onDisk=' + (r.k / 1e6).toFixed(1) + 'MB'));
   } catch (e) { console.error('disk report', e.message); }
 }
+/* The unofficial link keeps one small file per key in AUTH; in December 2026 they grew to 86,000 files and filled the disk.
+   Approved by the owner on 2026-12-26: clear that link once, then pair the number again. Runs once, and only if the pile is really there. */
+const preKeys = () => { try { return fs.readdirSync(AUTH).filter(f => f.startsWith('pre-key-')).length; } catch (e) { return 0; } };
+const LINK_RESET = '2026-12-26';
+function resetLinkOnce() {
+  if (S.linkReset === LINK_RESET) return;
+  const n = preKeys(); if (n < 50000) return;
+  const t0 = Date.now();
+  fs.rmSync(AUTH, { recursive: true, force: true }); fs.mkdirSync(AUTH, { recursive: true });
+  S.linkReset = LINK_RESET; writeSafe(STATE_F, S);
+  logEv('حُذفت ملفات الربط القديمة (' + n + ' ملف). يلزم ربط رقم النادي من جديد');
+  console.log('link files cleared in', Date.now() - t0, 'ms');
+}
+resetLinkOnce();
 diskReport();
+// warn early if the link files start piling up again
+let warnedKeys = 0;
+setInterval(() => {
+  const n = preKeys();
+  if (n > 10000 && n > warnedKeys + 5000) { warnedKeys = n; logEv('تنبيه: ملفات الربط تتكاثر من جديد (' + n + ' ملف) وقد تملأ المساحة'); }
+}, 3600e3).unref();
 
 /* ---------------- gym system ---------------- */
 async function gym(route, body) {
@@ -611,7 +631,7 @@ async function start() {
   sock = makeWASocket(Object.assign({ auth: state, logger: silent, printQRInTerminal: false, markOnlineOnConnect: false, syncFullHistory: false, browser: Browsers.macOS('Desktop') }, version ? { version } : {}));
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', u => {
-    if (u.qr) { qr = u.qr; status = 'waiting'; }
+    if (u.qr) { if (status !== 'waiting') console.log('waiting for the club phone to scan the QR code'); qr = u.qr; status = 'waiting'; }
     if (u.connection === 'open') { status = 'connected'; qr = ''; pairCode = ''; me = (sock.user && sock.user.id || '').split(':')[0].split('@')[0]; logEv('اتصل واتساب بالرقم ' + me); }
     if (u.connection === 'close') {
       const code = u.lastDisconnect && u.lastDisconnect.error && u.lastDisconnect.error.output && u.lastDisconnect.error.output.statusCode;
@@ -619,7 +639,7 @@ async function start() {
         logEv('تم فصل الجهاز من واتساب. يلزم الربط من جديد');
         fs.rmSync(AUTH, { recursive: true, force: true }); fs.mkdirSync(AUTH, { recursive: true });
       }
-      status = 'reconnecting';
+      status = 'reconnecting'; console.log('connection closed', code || '?');
       setTimeout(() => start().catch(e => console.error(e)), code === DisconnectReason.loggedOut ? 1000 : 4000);
     }
   });

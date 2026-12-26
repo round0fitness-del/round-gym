@@ -332,6 +332,24 @@ trimMedia = () => {
 };
 trimMedia();
 setInterval(trimMedia, 3600e3).unref();
+// read-only: report what uses the disk, by folder and kind of file (no names or numbers are logged)
+function diskReport() {
+  try {
+    const g = {};
+    const walk = (d, top) => fs.readdirSync(d, { withFileTypes: true }).forEach(e => {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) return walk(p, top || e.name);
+      let st; try { st = fs.statSync(p); } catch (x) { return; }
+      const kind = top === 'auth' ? 'auth/' + ((e.name.match(/^[a-z]+(-[a-z]+)*/i) || ['other'])[0]) : top ? top : e.name;
+      const r = g[kind] = g[kind] || { n: 0, b: 0, k: 0 }; r.n++; r.b += st.size; r.k += st.blocks * 512;
+    });
+    walk(DATA, '');
+    const f = fs.statfsSync(DATA);
+    console.log('disk: free ' + Math.round(f.bavail * f.bsize / 1e6) + 'MB of ' + Math.round(f.blocks * f.bsize / 1e6) + 'MB, file slots free ' + f.ffree + ' of ' + f.files);
+    Object.entries(g).sort((a, b) => b[1].k - a[1].k).slice(0, 14).forEach(([k, r]) => console.log('disk: ' + k + ' files=' + r.n + ' size=' + (r.b / 1e6).toFixed(1) + 'MB onDisk=' + (r.k / 1e6).toFixed(1) + 'MB'));
+  } catch (e) { console.error('disk report', e.message); }
+}
+diskReport();
 
 /* ---------------- gym system ---------------- */
 async function gym(route, body) {
